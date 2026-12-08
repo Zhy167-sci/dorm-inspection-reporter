@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>宿舍查寝汇总</title>
+  <style>
+    :root{color-scheme:light;--ink:#1c302c;--muted:#516760;--edge:#cfdcd5;--accent:#146449;--soft:#edf6ef;--warn:#793909;--paper:#fff}
+    *{box-sizing:border-box}
+    body{margin:0;background:#f3f6f2;color:var(--ink);font:16px/1.6 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+    header{background:#143e32;color:#fff;border-bottom:5px solid #abd8b7}
+    header>div,main{max-width:980px;margin:auto;padding:26px clamp(16px,4vw,42px)}
+    header p{margin:5px 0 0;color:#d8eadd}
+    h1,h2,h3,p{margin-top:0} h1{font-size:clamp(28px,4vw,38px);letter-spacing:.03em;line-height:1.3;margin-bottom:0}
+    h2,summary{font-size:21px;font-weight:700} h2,h3{margin-bottom:9px} h3{font-size:17px}
+    main{padding-top:20px;padding-bottom:42px;display:grid;gap:15px}
+    section,details{background:var(--paper);border:1px solid var(--edge);border-radius:13px}
+    section,.inner{padding:clamp(16px,3vw,25px)} details>summary{padding:17px clamp(16px,3vw,25px);cursor:pointer}
+    details[open]>summary{border-bottom:1px solid var(--edge)}
+    .hint,.status{color:var(--muted);font-size:14px}.status{margin:10px 0 0;white-space:pre-line}
+    .notice{padding:10px 14px;background:#fff4df;border-inline-start:4px solid #ae5a13;color:var(--warn);border-radius:5px;margin:0}
+    .status.error{color:#8a291d}.actions,.fields{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px}
+    .fields>label{display:grid;gap:5px;font-size:14px;font-weight:600}
+    input,button,.download{font:inherit}.file-field{flex:1 1 310px;min-width:0}
+    input[type=file],input[type=text]{border:1px solid #aebfb4;border-radius:7px;padding:8px 10px;background:white;color:var(--ink);min-height:40px;max-width:100%}
+    input[type=file]{font-size:14px;width:100%}input::file-selector-button{color:var(--accent);background:var(--soft);border:0;padding:5px 9px;border-radius:4px;margin-right:8px}
+    #week{width:115px} button,.download{padding:8px 15px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:white;cursor:pointer;font-weight:600;text-decoration:none}
+    button.secondary,.download.secondary{color:var(--accent);background:white}
+    button:disabled,input:disabled{opacity:.58;cursor:default} :focus-visible{outline:3px solid #936000;outline-offset:3px}
+    .panel{margin-top:15px;padding:14px 16px;background:var(--soft);border-radius:8px}
+    .panel p:last-child,.inner p:last-child{margin-bottom:0}
+    .warning-list{margin:8px 0;color:var(--warn);padding-left:24px;font-size:14px;max-height:14em;overflow:auto}
+    #review{padding-top:18px;margin-top:16px;border-top:1px solid var(--edge)}
+    .issue-list{display:grid;gap:9px;padding:0;list-style:none;max-height:480px;overflow:auto}
+    .issue{padding:10px 12px;background:#faf8f1;border-radius:6px}.issue p{font-size:14px;margin:0 0 6px;white-space:pre-line;overflow-wrap:anywhere}
+    .issue-fields{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:14px}.issue-fields label{display:flex;align-items:center;gap:5px}
+    .issue-fields input[type=text]{width:clamp(155px,28vw,335px);min-height:34px;padding:4px 8px}
+    .downloads{margin-top:14px}.downloads a{display:inline-block;margin:3px 8px 3px 0}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <header><div><h1>宿舍查寝汇总</h1><p>首次导入上周成品，之后按已保存的范围汇总每周查寝记录。</p></div></header>
+  <main>
+    <p class="notice" id="storage-status" role="status" hidden></p>
+    <details id="scope-panel" open>
+      <summary>我的管理范围</summary>
+      <div class="inner">
+        <p id="active-scope">尚未保存管理范围。</p>
+        <p class="hint">上周全表可恢复寝室范围。班级表可恢复本班有据可查的学生及床位。管理多个班时，可一次选择全部班级表，或导入包含这些表的成品 ZIP。</p>
+        <label class="file-field">选择上周成品
+          <input type="file" id="scope-files" multiple accept=".xlsx,.xls,.zip">
+        </label>
+        <p id="scope-status" class="status" role="status"></p>
+        <div id="scope-preview" class="panel" hidden>
+          <h3>待确认范围</h3>
+          <p id="scope-summary"></p>
+          <p id="scope-evidence" class="hint"></p>
+          <ul id="scope-warnings" class="warning-list" hidden></ul>
+        </div>
+        <div id="scope-review" hidden>
+          <h3 id="scope-review-title"></h3>
+          <p class="hint" id="scope-review-hint"></p>
+          <ul id="scope-issues" class="issue-list"></ul>
+        </div>
+        <div class="actions" id="scope-actions" hidden>
+          <button id="save-scope" type="button">确认并保存范围</button>
+          <button id="cancel-scope" type="button" class="secondary">取消此次导入</button>
+        </div>
+      </div>
+    </details>
+    <section aria-labelledby="week-title">
+      <h2 id="week-title">本周查寝</h2>
+      <p id="week-hint" class="hint">保存管理范围后，选择学校本周的逐次查寝明细或楼栋原包。</p>
+      <div class="fields">
+        <label class="file-field">本周学校表格或 ZIP
+          <input type="file" id="week-files" multiple accept=".xlsx,.xls,.zip" disabled>
+        </label>
+        <label>周次<input type="text" id="week" placeholder="如 第15周" autocomplete="off" disabled></label>
+      </div>
+      <p id="week-status" class="status" role="status"></p>
+      <ul id="week-warnings" class="warning-list" hidden></ul>
+      <div id="review" hidden>
+        <h3>核对本周记录</h3>
+        <p id="result-summary"></p>
+        <p id="issues-hint" class="hint" hidden>忽略和原因随本周保存，学校原分照录。可在生成前逐条核对。</p>
+        <ul id="issues" class="issue-list"></ul>
+        <button id="generate" type="button">生成本周报表</button>
+        <p id="export-status" class="status" role="status"></p>
+        <div id="downloads" class="downloads" hidden>
+          <a id="full-link" class="download">下载本周全表</a>
+          <a id="zip-link" class="download secondary">下载分类包</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="vendor/exceljs.min.js"></script>
+  <script src="vendor/jszip.min.js"></script>
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="core.js"></script>
+  <script src="writer.js"></script>
+  <script src="input.js"></script>
+  <script src="reports.js"></script>
+  <script src="app.js"></script>
+  <!-- LICENSE_NOTICES -->
+</body>
+</html>

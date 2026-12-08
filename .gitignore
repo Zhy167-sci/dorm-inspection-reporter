@@ -1,0 +1,20 @@
+/dist/
+/node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.env
+.env.*
+
+# Teacher uploads and generated reports
+*.xls
+*.xlsx
+*.xlsm
+*.ods
+*.csv
+*.tsv
+*.zip
+~$*

@@ -1,0 +1,260 @@
+'use strict';
+
+// Run after python build.py. All fixtures use invented people and are generated in memory.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const project = path.resolve(__dirname, '..');
+const fullHeaders = ['序号', '楼栋', '寝室号', '检查日期', '专业', '班级', '床位1', '床位2', '床位3', '床位4', '总分'];
+const classHeaders = ['楼栋', '寝室号', '检查日期', '床位1', '床位2', '床位3', '床位4', '总分'];
+const buildingHeaders = ['寝室号', '班级', '检查日期', '床位1', '床位2', '床位3', '床位4', '总分'];
+const rawHeaders = ['寝室号', '床位1', '床位2', '床位3', '床位4', '寝室得分'];
+
+function loadProduct() {
+  const html = fs.readFileSync(path.join(project, 'dist', 'dorm-inspection-reporter.html'), 'utf8');
+  const sandbox = {
+    console, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate,
+    Blob, URL, ArrayBuffer, Uint8Array, DataView, TextDecoder, TextEncoder, atob, btoa
+  };
+  sandbox.self = sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  let scripts = 0;
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const source = match[1].match(/\bdata-source\s*=\s*["']([^"']+)["']/i)?.[1];
+    const src = match[1].match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
+    const dataPrefix = 'data:text/javascript;base64,';
+    assert.ok(source && (!src || src.startsWith(dataPrefix)), '发行页面必须使用内嵌脚本');
+    if (source === 'app.js') continue; // DOM interactions are exercised separately in Edge.
+    const code = src ? Buffer.from(src.slice(dataPrefix.length), 'base64').toString('utf8') : match[2];
+    vm.runInContext(code, sandbox, { filename: source });
+    scripts++;
+  }
+  assert.ok(scripts > 0 && sandbox.XLSX && sandbox.JSZip && sandbox.ExcelJS &&
+    sandbox.DORM_INPUT && sandbox.DORM_REPORT, '发行物内的读取/出表接口及依赖必须齐全');
+  return sandbox;
+}
+
+const api = loadProduct();
+function workbookFile(name, rows, sheetName = '汇总') {
+  const wb = api.XLSX.utils.book_new();
+  api.XLSX.utils.book_append_sheet(wb, api.XLSX.utils.aoa_to_sheet(rows), sheetName);
+  return { name, buffer: new Uint8Array(api.XLSX.write(wb, { type: 'array', bookType: 'xlsx' })) };
+}
+
+async function bytes(value) {
+  return new Uint8Array(typeof value?.arrayBuffer === 'function' ? await value.arrayBuffer() : value);
+}
+
+async function readWorkbook(value) {
+  const wb = new api.ExcelJS.Workbook();
+  await wb.xlsx.load(await bytes(value));
+  return wb;
+}
+
+function sheetRows(sheet) {
+  const rows = [];
+  sheet.eachRow(row => rows.push(Array.from(row.values).slice(1)));
+  return rows;
+}
+
+function inspectStyle(sheet, headers) {
+  const actual = Array.from(sheet.getRow(2).values).slice(1);
+  assert.deepEqual(actual, headers, '第2行应是完整、可见且顺序正确的列标题');
+  assert.ok(!sheet.getRow(2).hidden && sheet.state === 'visible');
+  for (let col = 1; col <= headers.length; col++) {
+    assert.ok(!sheet.getColumn(col).hidden);
+    assert.ok(sheet.getCell(2, col).font.bold);
+  }
+  assert.ok(sheet.views.some(view => view.state === 'frozen' && view.ySplit === 2), '应冻结标题及表头');
+}
+
+async function unpackResult(value) {
+  const zip = await api.JSZip.loadAsync(await bytes(value));
+  const files = new Map();
+  for (const entry of Object.values(zip.files)) {
+    if (!entry.dir && /\.xlsx$/i.test(entry.name)) {
+      files.set(entry.name, await readWorkbook(await entry.async('uint8array')));
+    }
+  }
+  return files;
+}
+
+function findSheet(files, needle, sheetNumber = 0) {
+  const matches = [...files].filter(([name]) => name.includes(needle));
+  assert.equal(matches.length, 1, `分类包应包含唯一的 ${needle}`);
+  return matches[0][1].worksheets[sheetNumber];
+}
+
+async function synthetic() {
+  const cls = '文史26级1班', oldDate = '2026-11-23';
+  const full = workbookFile('查寝全表_第13周.xlsx', [
+    ['查寝全表（第13周）'], fullHeaders,
+    [1, 'C6', '101', oldDate, '文史', cls, '本班甲 90', '外班乙 90', '空床', '空床', 90],
+    [2, 'C6', '102', '—', '文史', cls, '本班丙 未查到', '空床', '空床', '空床', '未查到']
+  ], '查寝全表');
+  const classSheet = workbookFile(`${cls}_第13周.xlsx`, [
+    [`${cls}　查寝得分汇总`], classHeaders,
+    ['C6', '101', oldDate, '本班甲 90', '—', '—', '—', 90],
+    ['C6', '102', '—', '本班丙 未查到', '—', '—', '—', '未查到']
+  ]);
+  const floorRows = [rawHeaders, ['101', '本班甲 0', '外班乙 73.25', '', '', 0],
+    ['999', '界外丁 2', '', '', '', 2]];
+  const raw = workbookFile('C6_20261130.xlsx', floorRows);
+  const later = workbookFile('C6_20261201.xlsx', floorRows);
+  const otherBuilding = workbookFile('A6_20261130.xlsx', [
+    rawHeaders, ['101', '界外戊 8', '', '', '', 8]
+  ]);
+  const roomOnly = await api.DORM_INPUT.readScope([full]);
+  assert.equal(roomOnly.rooms.length, 2);
+  assert.equal(roomOnly.members.length, 0, '全表即使整间只有一个班标签，也不能推断个人归班');
+  const profile = await api.DORM_INPUT.readScope([full, classSheet]);
+  assert.deepEqual(Array.from(profile.members, m => m.name).sort(), ['本班丙', '本班甲'].sort());
+  const namedGroup = workbookFile('按班级分类/文史2601/文史2601_第13周.xlsx', [
+    ['文史2601　查寝得分汇总'], classHeaders, ['C6', '101', oldDate, '本班甲 90', '—', '—', '—', 90]
+  ]);
+  assert.equal((await api.DORM_INPUT.readScope([namedGroup])).members[0].className, '文史2601');
+
+  const week = await api.DORM_INPUT.readWeek([raw, { name: 'C6_20261130 (1).xlsx', buffer: raw.buffer },
+    later, otherBuilding]);
+  const result = api.DORM_REPORT.prepare(profile, week, '第14周');
+  assert.equal(result.roomCount, 2);
+  assert.equal(result.matchedRooms, 1);
+  assert.equal(result.rows.length, 3);
+  const checked = result.rows.filter(r => r.room === '101');
+  assert.deepEqual(Array.from(checked, r => r.date), ['2026-11-30', '2026-12-01']);
+  for (const r of checked) {
+    assert.equal(r.bld, 'C6');
+    assert.equal(r.roomScore, 0);
+    assert.equal(r.beds[0].score, 0);
+    assert.equal(r.beds[1].score, 73.25);
+    assert.equal(r.beds[2], null);
+  }
+  const exported = await api.DORM_REPORT.exportFiles(profile, result);
+  const sheet = (await readWorkbook(exported.full)).worksheets[0];
+  inspectStyle(sheet, fullHeaders);
+  const rows = sheetRows(sheet).slice(2);
+  assert.deepEqual(rows[0].slice(6), ['本班甲 0', '外班乙 73.25', '空床', '空床', 0]);
+  assert.deepEqual(rows[2].slice(6), ['本班丙 未查到', '空床', '空床', '空床', '未查到']);
+  const files = await unpackResult(exported.zip);
+  assert.deepEqual(sheetRows(findSheet(files, '查寝全表')), sheetRows(sheet));
+  const classOutput = findSheet(files, '按班级分类');
+  inspectStyle(classOutput, classHeaders);
+  assert.deepEqual(sheetRows(classOutput)[2].slice(3), ['本班甲 0', '—', '—', '—', 0]);
+  inspectStyle(findSheet(files, '按寝室楼分类'), buildingHeaders);
+  const low = sheetRows(findSheet(files, '学生低于85分')).slice(2);
+  assert.equal(low.length, 2);
+  assert.ok(low.every(r => r.includes('本班甲') && r.at(-1) === 0));
+  for (const wb of files.values()) for (const s of wb.worksheets) {
+    assert.ok(!JSON.stringify(sheetRows(s)).includes('界外'), '所有导出页均应限制在老师寝室范围内');
+  }
+  const roomResult = api.DORM_REPORT.prepare(roomOnly, week, '第14周');
+  const roomFiles = await unpackResult((await api.DORM_REPORT.exportFiles(roomOnly, roomResult)).zip);
+  assert.ok(![...roomFiles.keys()].some(n => n.includes('按班级分类') || n.includes('学生低于85分')));
+  assert.equal(sheetRows(findSheet(roomFiles, '查寝全表'))[4][6], '本班丙 未查到',
+    '缺资料时，应从全表恢复历史床位名字且正确去掉状态后缀');
+  const changed = workbookFile('C6_20261130.xlsx', [rawHeaders,
+    ['101', '新住己 51', '外班乙 73.25', '', '', 65]]);
+  const changedResult = api.DORM_REPORT.prepare(profile, await api.DORM_INPUT.readWeek([changed]), '第14周');
+  const changedFiles = await unpackResult((await api.DORM_REPORT.exportFiles(profile, changedResult)).zip);
+  assert.equal(sheetRows(findSheet(changedFiles, '查寝全表'))[2][6], '新住己 51');
+  assert.equal(sheetRows(findSheet(changedFiles, '按班级分类'))[2][3], '本班甲 未查到');
+  assert.equal(sheetRows(findSheet(changedFiles, '学生低于85分')).length, 2,
+    '旧床主与新住户姓名不匹配时，不能把新住户分数写入个人低分名单');
+  const partial = workbookFile('C6_20261207.xlsx', [rawHeaders,
+    ['101', '本班甲 0', '外班乙', '', '', ''], ['102', '本班丙 85', '', '', '', 85]]);
+  const next = api.DORM_REPORT.prepare(profile, await api.DORM_INPUT.readWeek([partial]), '第15周');
+  assert.equal(next.matchedRooms, 2);
+  assert.ok(next.issues.some(i => i.message.includes('缺少')));
+  const published = workbookFile('总表.xlsx', [
+    ['学校查寝成绩（第15周）'],
+    ['楼栋', '寝室号', '检查日期', '床位1', '床位2', '床位3', '床位4', '寝室得分'],
+    ['C6', '101', 20261207, '本班甲 0', '外班乙', '', '', ''],
+    ['C6', '102', '2026-12-07', '本班丙 85', '', '', '', 85],
+    ['A6', '101', '2026-12-07', '界外戊 8', '', '', '', 8]
+  ], '总表');
+  const publishedData = await api.DORM_INPUT.readWeek([published]);
+  assert.equal(publishedData.week, '第15周');
+  const fromPublication = api.DORM_REPORT.prepare(profile, publishedData, publishedData.week);
+  const displayed = rows => Array.from(rows, r => [r.bld, r.room, r.date, r.roomScore, JSON.stringify(r.beds)]);
+  assert.deepEqual(displayed(fromPublication.rows), displayed(next.rows),
+    '教师仅使用学校发布的逐次合并明细也可得到同一份范围内原分');
+  const revision = workbookFile('C6_20261207.xlsx', [rawHeaders,
+    ['101', '本班甲 20', '外班乙', '', '', ''], ['102', '本班丙 85', '', '', '', 85]]);
+  const corrected = api.DORM_REPORT.prepare(profile, await api.DORM_INPUT.readWeek([revision]), '第15周');
+  const issueId = r => r.issues.find(i => i.message.includes('缺少'))?.id;
+  assert.ok(issueId(corrected) && issueId(next) && issueId(corrected) !== issueId(next),
+    '同一异常涉及的原分修订后，应获得新的标识，旧忽略原因不会自动覆盖该修订');
+  const stale = { ...result, week: '第15周' };
+  const foreign = { ...result.rows[0], bld: 'A6', cls: '界外班' };
+  const past = { ...result, rows: [...result.rows, foreign] };
+  const withHistory = await unpackResult((await api.DORM_REPORT.exportFiles(profile, next, [past, stale])).zip);
+  const latestSheet = sheetRows(findSheet(withHistory, '查寝全表'));
+  assert.equal(latestSheet[2][6], '本班甲 0');
+  assert.equal(latestSheet[2][7], '外班乙 未查到');
+  assert.equal(latestSheet[2][10], '未查到');
+  const detail = sheetRows(findSheet(withHistory, '查寝得分总表', 2)).slice(2);
+  assert.equal(detail.filter(r => r[3] === '第14周').length, 3);
+  assert.equal(detail.filter(r => r[3] === '第15周').length, 2, '修订的同周数据必须替换旧周记录');
+  assert.ok(detail.every(r => r[0] === 'C6'), '历史总表也应滤掉当前范围外的楼栋及寝室');
+  const focus = sheetRows(findSheet(withHistory, '学生低于85分')).slice(2);
+  assert.equal(focus.length, 3);
+  assert.ok(focus.every(r => r[3] === '本班甲' && r[8] === 0));
+  console.log('通过：合成跨楼范围、混寝归班、两次同分、重复文件、零分与缺分、实际 Excel/ZIP 回读');
+}
+
+async function dirtySchoolRowsAndBedEvidence() {
+  const cls = '护理26级2班';
+  const classTemplate = workbookFile(cls + '_第15周.xlsx', [
+    [cls + '　查寝得分汇总'], classHeaders,
+    ['C7', '207', '2026-12-07', '班员甲 86', '—', '—', '—', 90],
+    ['C7', '208', '2026-12-07', '班员乙 91', '—', '—', '—', 90]
+  ]);
+  const entireRoomTemplate = workbookFile('查寝全表_第15周.xlsx', [
+    ['查寝全表（第15周）'], fullHeaders,
+    [1, 'C7', '207', '2026-12-07', '护理', cls, '班员甲 86', '空床', '空床', '空床', 90],
+    [2, 'C7', '208', '2026-12-07', '护理', cls, '空床', '空床', '空床', '空床', 90]
+  ], '查寝全表');
+  const onlyClass = await api.DORM_INPUT.readScope([classTemplate]);
+  const bothSources = await api.DORM_INPUT.readScope([entireRoomTemplate, classTemplate]);
+  assert.equal(bothSources.members.length, 2, '班级表提供的成员证据独立存在');
+  const headers = ['楼栋', '寝室号', '检查日期', '床位1', '床位2', '床位3', '床位4', '寝室得分'];
+  const school = workbookFile('学校逐次查寝明细_第16周.xlsx', [headers,
+    ['C9', '999', '并非日期', '界外庚 88', '', '', '', 88],
+    ['C9', '888', '2026-12-14', '界外辛 91', '', '', '', '未填写数字'],
+    ['C7', '207', '2026-12-14', '班员甲 79.5', '', '', '', 94.25],
+    ['C7', '207', '2026-12-15', '班员甲 0', '室友壬 8..1', '', '', '分数待核']
+  ], '学校逐次明细');
+  const data = await api.DORM_INPUT.readWeek([school]);
+  const result = api.DORM_REPORT.prepare(bothSources, data, '第16周');
+  assert.equal(result.roomCount, 2);
+  assert.equal(result.matchedRooms, 1);
+  assert.equal(result.rows.length, 3);
+  const problems = result.issues.map(i => i.message).join('\n');
+  assert.doesNotMatch(problems, /C9|界外|999|888/, '范围外的脏行不应进入该老师的异常清单');
+  assert.ok(result.issues.some(i => i.id && i.message.includes('207') && i.message.includes('分数待核')),
+    '管理寝室的坏分要进入可按标识记录原因的异常清单');
+  assert.ok(result.issues.some(i => i.id && i.message.includes('8..1')), '有误的床分须保留来源线索');
+  const files = await unpackResult((await api.DORM_REPORT.exportFiles(bothSources, result)).zip);
+  const full = sheetRows(findSheet(files, '查寝全表')).slice(2);
+  assert.deepEqual(full[0].slice(6), ['班员甲 79.5', '空床', '空床', '空床', 94.25]);
+  assert.deepEqual(full[1].slice(6), ['班员甲 0', '室友壬 未查到', '空床', '空床', '未查到']);
+  assert.deepEqual(full[2].slice(6), ['空床', '空床', '空床', '空床', '未查到'],
+    '整间无检查时，全表以前次明确的实空床为据');
+  const classRows = sheetRows(findSheet(files, '按班级分类')).slice(2);
+  assert.deepEqual(classRows[2].slice(3), ['班员乙 未查到', '—', '—', '—', '未查到']);
+  const scoped = api.DORM_REPORT.prepare(onlyClass, data, '第16周');
+  const classOnlyFull = (await readWorkbook((await api.DORM_REPORT.exportFiles(onlyClass, scoped)).full)).worksheets[0];
+  assert.deepEqual(sheetRows(classOnlyFull)[4].slice(6),
+    ['班员乙 未查到', '未查到', '未查到', '未查到', '未查到'],
+    '只有班级表提供证据，整间缺查时，其他床位的入住情况未知');
+  console.log('通过：逐行隔离范围外坏日期及坏分、范围内有效部分保留、班表和全表缺查证据分开使用');
+}
+
+async function run() {
+  await synthetic();
+  await dirtySchoolRowsAndBedEvidence();
+}
+
+run().catch(error => { console.error(error.message); process.exitCode = 1; });
