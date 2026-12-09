@@ -45,7 +45,7 @@
 
     const rows = [], issues = [], missingBuildings = new Map();
     const issue = (kind, fingerprint, message) => {
-      issues.push({ id: JSON.stringify([week, kind, fingerprint]), message });
+      issues.push({ id: JSON.stringify([week, kind, fingerprint]), kind, message });
     };
     for (const warning of unique(data.warnings || [])) {
       if (!/^未标注周次/.test(warning)) issue('input', warning, warning);
@@ -98,7 +98,7 @@
           if (b && b.score === null) missing.push((i + 1) + '床得分');
         });
         if (changes.length) {
-          issue('occupants', [fingerprint, changes], label + ' ' + r.date + ' 的人员与模板有出入（' + changes.join('；') + '）。全表照录学校原格，姓名不符的本班床位标为「未查到」。来源：' + r.source);
+          issue('occupants', [fingerprint, changes], label + ' ' + r.date + ' 的人员与模板有出入（' + changes.join('；') + '）。全表照录学校本次记录。来源：' + r.source);
         }
         if (missing.length) issue('partial', fingerprint, label + ' ' + r.date + ' 的学校原表缺少' + missing.join('、') + '。来源：' + r.source);
       }
@@ -229,12 +229,16 @@
     return new Uint8Array(await wb.xlsx.writeBuffer());
   }
 
+  async function exportFull(result) {
+    const full = await workbook(wb => root.WRITER.fullSheet(wb, result.week, result.rows));
+    return { full, fullName: '查寝全表_' + result.week + '.xlsx' };
+  }
+
   async function exportFiles(profile, result, history = []) {
     const { rows, week } = result;
     const W = root.WRITER, zip = new root.JSZip();
     const base = zip.folder('查寝得分汇总'), folder = base.folder(weekFolder(week));
-    const fullName = '查寝全表_' + week + '.xlsx';
-    const full = await workbook(wb => W.fullSheet(wb, week, rows));
+    const { full, fullName } = await exportFull(result);
     folder.file(fullName, full);
     const positions = membersByRoom(profile);
     const classes = unique(profile.members.map(m => m.className)).sort(compare);
@@ -262,5 +266,5 @@
     return { full, fullName, zip: await zip.generateAsync({ type: 'uint8array' }), zipName: '查寝得分汇总_' + week + '.zip' };
   }
 
-  root.DORM_REPORT = { prepare, exportFiles };
+  root.DORM_REPORT = { prepare, exportFull, exportFiles };
 })(globalThis);

@@ -138,6 +138,11 @@ async function synthetic() {
   assert.deepEqual(rows[0].slice(6), ['本班甲 0', '外班乙 73.25', '空床', '空床', 0]);
   assert.deepEqual(rows[2].slice(6), ['本班丙 未查到', '空床', '空床', '空床', '未查到']);
   const files = await unpackResult(exported.zip);
+  const desktopFile = await api.DORM_REPORT.exportFull(result);
+  const desktopBook = await readWorkbook(desktopFile.full);
+  assert.equal(desktopFile.fullName, '查寝全表_第14周.xlsx');
+  assert.equal(desktopBook.worksheets.length, 1, '老师每周导出一张全表');
+  assert.deepEqual(sheetRows(desktopBook.worksheets[0]), sheetRows(sheet));
   assert.deepEqual(sheetRows(findSheet(files, '查寝全表')), sheetRows(sheet));
   const classOutput = findSheet(files, '按班级分类');
   inspectStyle(classOutput, classHeaders);

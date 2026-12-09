@@ -89,13 +89,7 @@
     for (const room of profile.rooms) buildings.set(room.building, (buildings.get(room.building) || 0) + 1);
     const parts = [...buildings].sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'zh-CN', {numeric: true}))
       .map(([building, count]) => building + '栋 ' + count + ' 间');
-    return profile.rooms.length + ' 间寝室，已确认 ' + profile.members.length + ' 个本班床位。' + parts.join('、') + '。';
-  }
-
-  function evidence(profile) {
-    const classes = [...new Set(profile.members.map(m => m.className).filter(Boolean))].sort();
-    return classes.length ? '可生成班级表和个人低分表的班级：' + classes.join('、') + '。'
-      : '仅确认寝室范围，可导出全表、楼栋表和寝室低分表。生成班级表和个人低分表需要能确认学生及床位的上周班级表。';
+    return profile.rooms.length + ' 间寝室，分布在 ' + buildings.size + ' 栋楼。' + parts.join('、') + '。';
   }
 
   function scopeIssueMessages(profile) {
@@ -148,13 +142,14 @@
   }
 
   function paintActiveScope() {
+    $('scope-count').textContent = active ? active.profile.rooms.length + ' 间' : '';
     $('active-scope').textContent = active
       ? '当前范围' + ' · ' + summarize(active.profile) : '尚未保存管理范围。';
     $('week-files').disabled = !active || importingScope;
     $('week').disabled = !active || importingScope || !$('week-files').files.length;
     $('week-hint').textContent = importingScope ? '请先确认或取消上周成品的导入。'
-      : active ? '当前管理 ' + active.profile.rooms.length + ' 间寝室。可一次选择多栋楼的文件。'
-      : '保存管理范围后，选择学校本周的逐次查寝明细或楼栋原包。';
+      : active ? '选择学校下发的本周完整记录。同周重新导出会替换该周保存的记录。'
+      : '先保存上周成品中的寝室范围，再选择学校本周下发的完整记录。';
   }
 
   function setWarnings(id, items) {
@@ -171,10 +166,8 @@
   function invalidateDownload() {
     exportToken++;
     $('downloads').hidden = true;
-    for (const id of ['full-link', 'zip-link']) {
-      $(id).removeAttribute('href');
-      $(id).removeAttribute('download');
-    }
+    $('full-link').removeAttribute('href');
+    $('full-link').removeAttribute('download');
     urls.forEach(url => URL.revokeObjectURL(url));
     urls = [];
     $('generate').disabled = !result;
@@ -243,7 +236,6 @@
         if (entry) candidateNotes = getLocal(scopeNotesKey(entry.id, fingerprint), {}, '范围核对说明') || {};
       }
       $('scope-summary').textContent = summarize(profile);
-      $('scope-evidence').textContent = evidence(profile);
       const info = [...new Set(profile.warnings || [])].filter(msg =>
         !issueMessages.includes(msg) && !msg.startsWith('未发现能确证个人归属的班级明细'));
       setWarnings('scope-warnings', info.map(msg => msg.startsWith('未标注周次') ? '上周成品未标注周次。' : msg));
@@ -348,9 +340,10 @@
     try {
       result = window.DORM_REPORT.prepare(active.profile, weekData, week);
       reviews = getLocal(periodKey('notes', week), {}, '本周异常说明') || {};
-      const count = (result.issues || []).length;
-      $('result-summary').textContent = week + ' · 找到 ' + result.matchedRooms + ' / ' + result.roomCount
-        + ' 间管理寝室的检查记录，共 ' + result.rows.length + ' 行，' + count + ' 条异常。';
+      $('room-count').textContent = result.roomCount;
+      $('checked-count').textContent = result.matchedRooms;
+      $('missing-count').textContent = result.roomCount - result.matchedRooms;
+      $('result-summary').textContent = week + '全表共 ' + result.rows.length + ' 行。混寝整间保留，同一寝室的多次检查逐次列出。';
       renderIssues();
       $('review').hidden = false;
       $('generate').disabled = false;
@@ -379,7 +372,11 @@
 
   function renderIssues() {
     const items = result.issues || [];
-    $('issues-hint').hidden = !items.length;
+    const routine = items.filter(item => item.kind === 'room-absent' || item.kind === 'building-absent').length;
+    const other = items.length - routine;
+    $('review-details').hidden = !items.length;
+    $('review-details').open = other > 0;
+    $('review-caption').textContent = other ? '待核对 ' + other + ' 项 · 查看记录与备注' : '查看未查寝室或添加备注';
     fillIssueList($('issues'), items, reviews, '仅本周忽略', saveIssue);
   }
 
@@ -410,48 +407,25 @@
     }
   }
 
-  function loadHistory() {
-    const start = prefix + active.id + '.history.';
-    const keys = new Set([...tempValues.keys()].filter(key => key.startsWith(start)));
-    try {
-      const store = window.localStorage;
-      for (let i = 0; i < store.length; i++) {
-        const key = store.key(i);
-        if (key && key.startsWith(start)) keys.add(key);
-      }
-    } catch (error) {
-      showStorageProblem(start, '无法加载以前保存的周记录，本次总表只包含当前可读取的周次。');
-    }
-    return [...keys].map(key => getLocal(key, null, '历史周记录'))
-      .filter(item => item && typeof item.week === 'string' && Array.isArray(item.rows))
-      .sort((a,b) => a.week.localeCompare(b.week,'zh-CN',{numeric:true}));
-  }
-
   async function generate() {
     if (!result || !active || importingScope) return;
     invalidateDownload();
     const token = exportToken;
     $('generate').disabled = true;
-    message('export-status', '正在生成可下载的 Excel 全表和分类包…');
-    const current = { ...result, issues: (result.issues || []).map(issue => ({
-      ...issue, ignored: !!reviews[issue.id]?.ignored, reason: reviews[issue.id]?.reason || ''
-    })) };
+    message('export-status', '正在生成 Excel 全表…');
+    const current = result;
     try {
-      const files = await window.DORM_REPORT.exportFiles(active.profile, current, loadHistory());
+      const files = await window.DORM_REPORT.exportFull(current);
       if (token !== exportToken) return;
-      if (!files.full?.byteLength || !files.zip?.byteLength) throw new Error('生成的文件为空，请检查输入后重试。');
-      for (const [id, bytes, name, mime] of [
-        ['full-link', files.full, files.fullName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-        ['zip-link', files.zip, files.zipName, 'application/zip']
-      ]) {
-        const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
-        urls.push(url);
-        $(id).href = url;
-        $(id).download = name;
-      }
+      if (!files.full?.byteLength) throw new Error('生成的文件为空，请检查输入后重试。');
+      const url = URL.createObjectURL(new Blob([files.full], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      urls.push(url);
+      $('full-link').href = url;
+      $('full-link').download = files.fullName;
       $('downloads').hidden = false;
       const stored = putLocal(periodKey('history', current.week), {week: current.week, rows: current.rows}, '本周范围内的历史记录');
-      message('export-status', stored ? '报表已生成，本周记录已保存，可分别下载。' : '报表已生成，可分别下载。本周历史记录仅在本次打开期间可用。');
+      message('export-status', stored ? files.fullName + ' 已生成，本周记录已保存。' : '全表已生成。本周历史记录仅在本次打开期间可用。');
+      $('full-link').click();
     } catch (error) {
       if (token !== exportToken) return;
       invalidateDownload();

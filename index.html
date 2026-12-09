@@ -35,19 +35,25 @@
     .issue{padding:10px 12px;background:#faf8f1;border-radius:6px}.issue p{font-size:14px;margin:0 0 6px;white-space:pre-line;overflow-wrap:anywhere}
     .issue-fields{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:14px}.issue-fields label{display:flex;align-items:center;gap:5px}
     .issue-fields input[type=text]{width:clamp(155px,28vw,335px);min-height:34px;padding:4px 8px}
-    .downloads{margin-top:14px}.downloads a{display:inline-block;margin:3px 8px 3px 0}
+    .downloads{margin-top:10px}.downloads a{display:inline-block;margin:3px 8px 3px 0}
+    .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+    .metrics div{background:var(--soft);padding:10px 14px;border-radius:8px}
+    .metrics dt{font-size:13px;color:var(--muted)}.metrics dd{margin:0;color:var(--accent);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+    .review-details{margin:12px 0}.review-details summary{font-size:15px;padding:9px 13px}
+    .review-details .issue-list{margin:0}.scope-count{margin-left:8px;font-size:14px;font-weight:400;color:var(--muted)}
+    @media(max-width:520px){.metrics{gap:5px}.metrics div{padding:8px}.metrics dd{font-size:23px}}
     [hidden]{display:none!important}
   </style>
 </head>
 <body>
-  <header><div><h1>宿舍查寝汇总</h1><p>首次导入上周成品，之后按已保存的范围汇总每周查寝记录。</p></div></header>
+  <header><div><h1>宿舍查寝汇总</h1><p>按我的寝室范围，从学校周表生成一张查寝全表。</p></div></header>
   <main>
     <p class="notice" id="storage-status" role="status" hidden></p>
     <details id="scope-panel" open>
-      <summary>我的管理范围</summary>
+      <summary>我的寝室范围 <span id="scope-count" class="scope-count"></span></summary>
       <div class="inner">
         <p id="active-scope">尚未保存管理范围。</p>
-        <p class="hint">上周全表可恢复寝室范围。班级表可恢复本班有据可查的学生及床位。管理多个班时，可一次选择全部班级表，或导入包含这些表的成品 ZIP。</p>
+        <p class="hint">首次选择你上周交付的查寝全表。按楼栋和寝室号确认一次，之后每周沿用；管辖范围变动时可重新导入。</p>
         <label class="file-field">选择上周成品
           <input type="file" id="scope-files" multiple accept=".xlsx,.xls,.zip">
         </label>
@@ -55,7 +61,6 @@
         <div id="scope-preview" class="panel" hidden>
           <h3>待确认范围</h3>
           <p id="scope-summary"></p>
-          <p id="scope-evidence" class="hint"></p>
           <ul id="scope-warnings" class="warning-list" hidden></ul>
         </div>
         <div id="scope-review" hidden>
@@ -73,7 +78,7 @@
       <h2 id="week-title">本周查寝</h2>
       <p id="week-hint" class="hint">保存管理范围后，选择学校本周的逐次查寝明细或楼栋原包。</p>
       <div class="fields">
-        <label class="file-field">本周学校表格或 ZIP
+        <label class="file-field">学校下发的完整周表（Excel 或 ZIP）
           <input type="file" id="week-files" multiple accept=".xlsx,.xls,.zip" disabled>
         </label>
         <label>周次<input type="text" id="week" placeholder="如 第15周" autocomplete="off" disabled></label>
@@ -82,14 +87,20 @@
       <ul id="week-warnings" class="warning-list" hidden></ul>
       <div id="review" hidden>
         <h3>核对本周记录</h3>
+        <dl class="metrics">
+          <div><dt>管理寝室</dt><dd id="room-count">0</dd></div>
+          <div><dt>有检查记录</dt><dd id="checked-count">0</dd></div>
+          <div><dt>未查到</dt><dd id="missing-count">0</dd></div>
+        </dl>
         <p id="result-summary"></p>
-        <p id="issues-hint" class="hint" hidden>忽略和原因随本周保存，学校原分照录。可在生成前逐条核对。</p>
-        <ul id="issues" class="issue-list"></ul>
-        <button id="generate" type="button">生成本周报表</button>
+        <details id="review-details" class="review-details" hidden><summary id="review-caption">核对与备注</summary>
+          <div class="inner"><p id="issues-hint" class="hint">可选填原因或标记已知悉，得分按学校记录填写。</p>
+          <ul id="issues" class="issue-list"></ul></div>
+        </details>
+        <button id="generate" type="button">导出本周全表（Excel）</button>
         <p id="export-status" class="status" role="status"></p>
         <div id="downloads" class="downloads" hidden>
-          <a id="full-link" class="download">下载本周全表</a>
-          <a id="zip-link" class="download secondary">下载分类包</a>
+          <a id="full-link" class="download secondary">再次保存全表</a>
         </div>
       </div>
     </section>
