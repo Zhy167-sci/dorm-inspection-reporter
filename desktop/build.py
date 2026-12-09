@@ -15,7 +15,7 @@ ROOT = HERE.parent
 DIST = ROOT / "dist"
 CACHE = DIST / "tool-cache"
 PAYLOAD = DIST / "desktop-payload"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def package(name, version, digest):

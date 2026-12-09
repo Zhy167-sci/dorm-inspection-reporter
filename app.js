@@ -4,6 +4,10 @@
   const $ = id => document.getElementById(id);
   const prefix = 'cn.dorm.report.v1.';
   const registryKey = prefix + 'ranges';
+  const formatsKey = prefix + 'roster-formats';
+  const Ranges = window.DORM_RANGES;
+  const Roster = window.DORM_ROSTER;
+  const rosterUI = window.DORM_ROSTER_UI;
   const tempValues = new Map();
   const storageErrors = new Map();
   let active = null;
@@ -19,6 +23,9 @@
   let result = null;
   let reviews = {};
   let urls = [];
+  let rosterSheets = [];
+  let reportScope = null;
+  let previewRegistry = '';
 
   function message(id, content = '', error = false) {
     const target = $(id);
@@ -65,23 +72,39 @@
 
   function restoreRange() {
     const saved = getLocal(registryKey, registry, '管理范围');
-    if (saved && Array.isArray(saved.entries)) {
-      registry = { activeId: saved.activeId, entries: saved.entries.filter(entry =>
-        entry && typeof entry.id === 'string' && validProfile(entry.profile)) };
-      active = registry.entries.find(entry => entry.id === registry.activeId) || null;
-    }
+    registry = Ranges.restore(saved, '原管理学期');
+    active = registry.entries.find(entry => entry.id === registry.activeId) || null;
+    paintTerms(active?.term);
     paintActiveScope();
     paintScopeReview();
     $('scope-panel').open = !active;
   }
 
-  function scopeKey(profile) {
-    // 房间与有依据的人员归属定义范围。上周日期、桌面文件名和室友姓名可以变化。
-    const sorted = values => values.map(value => JSON.stringify(value)).sort();
-    const rooms = sorted(profile.rooms.map(r =>
-      [r.building, r.room, [...(r.classes || [])].sort(), [...(r.majors || [])].sort()]));
-    const members = sorted(profile.members.map(m => [m.building, m.room, m.bed, m.name, m.className]));
-    return JSON.stringify([rooms, members]);
+  function paintTerms(term) {
+    const names = [...new Set(registry.entries.map(e => e.term).filter(Boolean))].sort();
+    for (const id of ['term-options','report-term']) {
+      $(id).replaceChildren(...names.map(name => new Option(name,name)));
+    }
+    if (term) $('report-term').value = term;
+  }
+
+  function reviewDates() {
+    const term = $('scope-term').value.trim();
+    const start = Number($('scope-start').value);
+    const ready = candidate && term && Number.isSafeInteger(start) && start > 0;
+    $('save-scope').disabled = !ready;
+    if (!ready) {
+      $('range-changes').textContent = '请填写生效学期和起始周。';
+      return;
+    }
+    const prior = Ranges.effective(registry.entries, term, start);
+    const diff = Ranges.changes(prior?.profile, candidate);
+    const lines = [];
+    if (prior?.start === start) lines.push('确认后将替换这个学期从第' + start + '周起的范围版本。');
+    for (const [label, rooms] of [['新增',diff.added],['移出',diff.removed]]) {
+      lines.push(label + ' ' + rooms.length + ' 间' + (rooms.length ? '：' + rooms.join('、') : ''));
+    }
+    $('range-changes').textContent = lines.join('\n');
   }
 
   function summarize(profile) {
@@ -125,7 +148,7 @@
     const list = $('scope-issues');
     list.replaceChildren();
     if (!items.length) return;
-    $('scope-review-title').textContent = importingScope ? '核对上周成品' : '已保存范围的核对记录';
+    $('scope-review-title').textContent = importingScope ? '核对范围资料' : '已保存范围的核对记录';
     $('scope-review-hint').textContent = importingScope
       ? '可标记已知悉或填写原因，确认范围时一并保存。'
       : '可查看或修改说明。修改后自动保存。';
@@ -144,12 +167,17 @@
   function paintActiveScope() {
     $('scope-count').textContent = active ? active.profile.rooms.length + ' 间' : '';
     $('active-scope').textContent = active
-      ? '当前范围' + ' · ' + summarize(active.profile) : '尚未保存管理范围。';
+      ? active.term + ' · 第' + active.start + '周起 · ' + summarize(active.profile) : '尚未保存管理范围。';
+    const timeline = registry.entries.filter(e => e.term === active?.term && e.term).sort((a,b) => a.start-b.start);
+    $('range-history').textContent = timeline.length > 1 ? '本学期范围记录：' + timeline.map(e => '第' + e.start + '周起 ' + e.profile.rooms.length + ' 间').join('，') : '';
+    $('saved-skips').textContent = (active?.profile.skipped || []).join('\n');
+    $('saved-skips').hidden = !$('saved-skips').textContent || importingScope;
     $('week-files').disabled = !active || importingScope;
     $('week').disabled = !active || importingScope || !$('week-files').files.length;
-    $('week-hint').textContent = importingScope ? '请先确认或取消上周成品的导入。'
+    $('report-term').disabled = !active || importingScope;
+    $('week-hint').textContent = importingScope ? '请先确认或取消范围导入。'
       : active ? '选择学校下发的本周完整记录。同周重新导出会替换该周保存的记录。'
-      : '先保存上周成品中的寝室范围，再选择学校本周下发的完整记录。';
+      : '先保存寝室范围，再选择学校本周下发的完整记录。';
   }
 
   function setWarnings(id, items) {
@@ -176,6 +204,7 @@
 
   function clearResult() {
     result = null;
+    reportScope = null;
     reviews = {};
     invalidateDownload();
     $('review').hidden = true;
@@ -204,9 +233,47 @@
     return error && error.message ? error.message : String(error);
   }
 
+  function clearRoster() {
+    rosterSheets = [];
+    $('roster-sheets').replaceChildren();
+    $('roster-problems').replaceChildren();
+  }
+
+  function previewScope(profile) {
+    candidate = profile;
+    $('scope-summary').textContent = summarize(profile);
+    $('scope-preview').hidden = false;
+    const review = scopeIssueMessages(profile);
+    const info = [...new Set(profile.warnings || [])].filter(msg =>
+      !review.includes(msg) && !msg.startsWith('未发现能确证个人归属的班级明细'));
+    setWarnings('scope-warnings', [...info, ...(profile.skipped || [])]);
+    paintScopeReview();
+    reviewDates();
+  }
+
+  function updateRoster() {
+    candidate = null;
+    candidateNotes = {};
+    $('scope-preview').hidden = true;
+    $('save-scope').disabled = true;
+    $('roster-problems').replaceChildren();
+    paintScopeReview();
+    try {
+      const {profile, problems} = Roster.collect(rosterSheets);
+      rosterUI.problems($('roster-problems'), problems, updateRoster);
+      if (problems.length) { message('scope-status', '请处理下列行，再确认完整范围。'); return; }
+      if (!validProfile(profile)) throw new Error(rosterSheets.every(s => s.scoreSheet)
+        ? '这些文件是评分表。使用上周查寝成品时，请切换范围来源并选择文件。'
+        : '选中的工作表没有可用寝室。请核对表头、住宿列和原始样例。');
+      previewScope(profile);
+      message('scope-status', '已读取住宿名单，请核对寝室范围和生效周。');
+    } catch (error) { message('scope-status', errorText(error), true); }
+  }
+
   async function importScope() {
     const files = Array.from($('scope-files').files);
     const token = ++scopeToken;
+    clearRoster();
     clearWeek();
     candidate = null;
     candidateEvidence = '';
@@ -218,30 +285,36 @@
     paintActiveScope();
     paintScopeReview();
     if (!files.length) { message('scope-status'); return; }
-    message('scope-status', '正在识别 ' + files.length + ' 个上周成品文件…');
+    const now = new Date();
+    const spring = now.getMonth() >= 1 && now.getMonth() < 7;
+    $('scope-term').value = $('report-term').value || (now.getFullYear() - (now.getMonth() === 0 ? 1 : 0)) + (spring ? '春' : '秋');
+    $('scope-start').value = active ? '' : 1;
+    previewRegistry = JSON.stringify(registry);
+    message('scope-status', '正在读取范围文件…');
     try {
       const inputs = await readFiles(files);
       if (token !== scopeToken) return;
+      if ($('scope-mode').value === 'roster') {
+        const sheets = await window.DORM_INPUT.rosterSheets(inputs);
+        if (token !== scopeToken) return;
+        const formats = getLocal(formatsKey, {}, '名单列设置') || {};
+        rosterSheets = sheets.map(sheet => Roster.setup(sheet, formats));
+        rosterUI.sheets($('roster-sheets'), rosterSheets, formats, updateRoster);
+        updateRoster();
+        return;
+      }
       const profile = await window.DORM_INPUT.readScope(inputs);
       if (token !== scopeToken) return;
       if (!validProfile(profile)) throw new Error('没有识别出可保存的寝室，请检查是否选中了上周成品。');
       const issueMessages = scopeIssueMessages(profile);
       const fingerprint = issueMessages.length ? await scopeEvidenceId(inputs) : '';
       if (token !== scopeToken) return;
-      candidate = profile;
       candidateEvidence = fingerprint;
       if (fingerprint) {
-        const key = scopeKey(profile);
-        const entry = registry.entries.find(e => e && validProfile(e.profile) && scopeKey(e.profile) === key);
+        const entry = active?.scopeEvidence === fingerprint ? active : null;
         if (entry) candidateNotes = getLocal(scopeNotesKey(entry.id, fingerprint), {}, '范围核对说明') || {};
       }
-      $('scope-summary').textContent = summarize(profile);
-      const info = [...new Set(profile.warnings || [])].filter(msg =>
-        !issueMessages.includes(msg) && !msg.startsWith('未发现能确证个人归属的班级明细'));
-      setWarnings('scope-warnings', info.map(msg => msg.startsWith('未标注周次') ? '上周成品未标注周次。' : msg));
-      paintScopeReview();
-      $('scope-preview').hidden = false;
-      $('save-scope').disabled = false;
+      previewScope(profile);
       message('scope-status', (profile.sourceWeek ? '来源周次：' + profile.sourceWeek + '。' : '') + '请确认这是您负责的范围。');
     } catch (error) {
       if (token === scopeToken) message('scope-status', '未能读取管理范围。' + errorText(error), true);
@@ -250,6 +323,7 @@
 
   function finishScopeImport() {
     scopeToken++;
+    clearRoster();
     importingScope = false;
     candidate = null;
     candidateNotes = {};
@@ -262,24 +336,35 @@
   }
 
   function confirmScope() {
-    if (!candidate) return;
-    const key = scopeKey(candidate);
-    // 重新读取索引，保留其他页面先保存的范围。
-    const latest = getLocal(registryKey, registry, '管理范围');
-    if (latest && Array.isArray(latest.entries)) registry = latest;
-    let entry = registry.entries.find(e => e && validProfile(e.profile) && scopeKey(e.profile) === key);
+    if (!candidate || $('save-scope').disabled) return;
+    const term = $('scope-term').value.trim(), start = Number($('scope-start').value);
+    const latest = Ranges.restore(getLocal(registryKey, registry, '管理范围'), '原管理学期');
+    if (JSON.stringify(latest) !== previewRegistry) {
+      registry = latest;
+      previewRegistry = JSON.stringify(registry);
+      reviewDates();
+      message('scope-status', '另一窗口已更新范围，请重新核对新增和移出寝室，再确认。');
+      return;
+    }
+    let entry = registry.entries.find(e => e.term === term && e.start === start);
     if (!entry) {
       const id = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
-      entry = { id, profile: candidate };
+      entry = { id, term, start, profile: candidate };
       registry.entries.push(entry);
     } else {
       entry.profile = candidate;
     }
-    registry.activeId = entry.id;
+    active = Ranges.effective(registry.entries, term, Infinity);
+    registry.activeId = active.id;
     entry.scopeEvidence = candidateEvidence;
-    active = entry;
     const rangeStored = putLocal(registryKey, registry, '管理范围');
-    const notesStored = !candidateEvidence || putLocal(scopeNotesKey(entry.id, candidateEvidence), candidateNotes, '范围核对说明');
+    const notesStored = !scopeIssueMessages(candidate).length || putLocal(scopeNotesKey(entry.id, candidateEvidence), candidateNotes, '范围核对说明');
+    if (rosterSheets.length && rangeStored) {
+      const formats = getLocal(formatsKey, {}, '名单列设置') || {};
+      for (const sheet of rosterSheets.filter(s => s.included)) formats[Roster.signature(sheet.rows[sheet.header])] = sheet.map;
+      putLocal(formatsKey, formats, '名单列设置');
+    }
+    paintTerms(term);
     const stored = rangeStored && notesStored;
     finishScopeImport();
     message('scope-status', stored ? '已保存管理范围。' : '已确认本次使用的范围。部分数据未能写入浏览器，请查看存储提示。', !stored);
@@ -324,7 +409,7 @@
   }
 
   function periodKey(kind, week) {
-    return prefix + active.id + '.' + kind + '.' + encodeURIComponent(week);
+    return prefix + reportScope.id + '.' + kind + '.' + encodeURIComponent(week);
   }
 
   function refreshReview() {
@@ -338,12 +423,14 @@
     setWarnings('week-warnings', warnings);
     if (!week) { message('week-status', '已读取本周学校文件。请填写有效周次，例如“第15周”。'); return; }
     try {
-      result = window.DORM_REPORT.prepare(active.profile, weekData, week);
+      reportScope = Ranges.effective(registry.entries, $('report-term').value, Number(week.slice(1,-1)));
+      if (!reportScope) throw new Error('这个学期和周次还没有生效的寝室范围。请核对报表学期、周次，或导入对应范围。');
+      result = window.DORM_REPORT.prepare(reportScope.profile, weekData, week);
       reviews = getLocal(periodKey('notes', week), {}, '本周异常说明') || {};
       $('room-count').textContent = result.roomCount;
       $('checked-count').textContent = result.matchedRooms;
       $('missing-count').textContent = result.roomCount - result.matchedRooms;
-      $('result-summary').textContent = week + '全表共 ' + result.rows.length + ' 行。混寝整间保留，同一寝室的多次检查逐次列出。';
+      $('result-summary').textContent = reportScope.term + week + '全表共 ' + result.rows.length + ' 行，采用第' + reportScope.start + '周起的寝室范围。';
       renderIssues();
       $('review').hidden = false;
       $('generate').disabled = false;
@@ -436,6 +523,12 @@
   }
 
   $('scope-files').addEventListener('change', importScope);
+  $('scope-mode').addEventListener('change', () => { finishScopeImport(); message('scope-status'); });
+  for (const id of ['scope-term','scope-start']) $(id).addEventListener('input', reviewDates);
+  $('report-term').addEventListener('change', () => {
+    active = Ranges.effective(registry.entries, $('report-term').value, Infinity);
+    paintActiveScope(); paintScopeReview(); refreshReview();
+  });
   $('cancel-scope').addEventListener('click', () => { finishScopeImport(); message('scope-status', '已取消此次导入。'); });
   $('save-scope').addEventListener('click', confirmScope);
   $('week-files').addEventListener('change', importWeek);

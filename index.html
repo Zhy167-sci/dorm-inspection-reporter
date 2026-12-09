@@ -41,6 +41,11 @@
     .metrics dt{font-size:13px;color:var(--muted)}.metrics dd{margin:0;color:var(--accent);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
     .review-details{margin:12px 0}.review-details summary{font-size:15px;padding:9px 13px}
     .review-details .issue-list{margin:0}.scope-count{margin-left:8px;font-size:14px;font-weight:400;color:var(--muted)}
+    select,input[type=number]{font:inherit;color:var(--ink);border:1px solid #aebfb4;border-radius:7px;padding:7px;background:white;max-width:100%}
+    .roster-sheet{margin:12px 0}.roster-sheet summary{font-size:15px;padding:10px}.roster-sheet .inner{padding:12px}
+    .sample{overflow:auto;margin:8px 0}.sample table{border-collapse:collapse;font-size:13px;white-space:nowrap}
+    .sample th,.sample td{text-align:left;padding:4px 9px;border:1px solid var(--edge)}
+    #range-changes,#range-history,#saved-skips{white-space:pre-line;overflow-wrap:anywhere;max-height:12em;overflow:auto}
     @media(max-width:520px){.metrics{gap:5px}.metrics div{padding:8px}.metrics dd{font-size:23px}}
     [hidden]{display:none!important}
   </style>
@@ -53,14 +58,21 @@
       <summary>我的寝室范围 <span id="scope-count" class="scope-count"></span></summary>
       <div class="inner">
         <p id="active-scope">尚未保存管理范围。</p>
-        <p class="hint">首次选择你上周交付的查寝全表。按楼栋和寝室号确认一次，之后每周沿用；管辖范围变动时可重新导入。</p>
-        <label class="file-field">选择上周成品
+        <p id="range-history" class="hint"></p>
+        <p id="saved-skips" class="hint" hidden></p>
+        <div class="fields"><label>范围来源<select id="scope-mode"><option value="roster">学生住宿名单（可无分数）</option><option value="report">上周查寝成品</option></select></label>
+        <label class="file-field">选择完整范围文件
           <input type="file" id="scope-files" multiple accept=".xlsx,.xls,.zip">
-        </label>
+        </label></div>
+        <p class="hint">重新分配后导入你负责的完整名单。同一寝室有多名学生时只计一间。</p>
         <p id="scope-status" class="status" role="status"></p>
+        <div id="roster-sheets"></div><div id="roster-problems"></div>
         <div id="scope-preview" class="panel" hidden>
           <h3>待确认范围</h3>
           <p id="scope-summary"></p>
+          <div class="fields"><label>生效学期<input id="scope-term" type="text" list="term-options" maxlength="60" placeholder="如 2026秋"></label>
+          <label>从第几周起<input id="scope-start" type="number" min="1" step="1" placeholder="如 8"></label></div>
+          <datalist id="term-options"></datalist><p id="range-changes" class="status" role="status"></p>
           <ul id="scope-warnings" class="warning-list" hidden></ul>
         </div>
         <div id="scope-review" hidden>
@@ -78,6 +90,7 @@
       <h2 id="week-title">本周查寝</h2>
       <p id="week-hint" class="hint">保存管理范围后，选择学校本周的逐次查寝明细或楼栋原包。</p>
       <div class="fields">
+        <label>报表学期<select id="report-term"></select></label>
         <label class="file-field">学校下发的完整周表（Excel 或 ZIP）
           <input type="file" id="week-files" multiple accept=".xlsx,.xls,.zip" disabled>
         </label>
@@ -111,6 +124,9 @@
   <script src="core.js"></script>
   <script src="writer.js"></script>
   <script src="input.js"></script>
+  <script src="ranges.js"></script>
+  <script src="roster.js"></script>
+  <script src="roster-ui.js"></script>
   <script src="reports.js"></script>
   <script src="app.js"></script>
   <!-- LICENSE_NOTICES -->

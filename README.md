@@ -1,21 +1,22 @@
 # 宿舍查寝汇总
 
-老师首次导入上周交付的查寝全表，确认自己的寝室范围。以后每周选择学校下发的完整评分文件，即可导出一张本周查寝全表。表格在本机处理，日常使用可以离线。
+老师用学生住宿名单或上周的查寝成品确认自己负责的寝室。重新分配学生时，导入完整新名单并选择生效周。每周选择学校下发的完整评分文件，即可按当周范围导出一张全表。表格在本机处理，日常使用可以离线。
 
-[下载 Windows 64 位安装包](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases/download/v1.1.0/DormInspectionReporter-1.1.0-win-x64.msi) · [下载便携 HTML](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases/latest/download/dorm-inspection-reporter.html)
+[下载 Windows 64 位安装包](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases/download/v1.2.0/DormInspectionReporter-1.2.0-win-x64.msi) · [下载便携 HTML](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases/latest/download/dorm-inspection-reporter.html)
 
 ## 老师怎么用
 
 1. 在 64 位 Windows 10 或 11 上双击 MSI 安装，然后从桌面或开始菜单打开「宿舍查寝汇总」。如电脑缺少 Microsoft Edge WebView2 运行时，程序会提示打开微软下载页。
-2. 首次在「我的寝室范围」选择自己的上周成品，核对楼栋和寝室数，点「确认并保存范围」。以后管理范围变化时，可在同一处重新导入。
-3. 每周选择学校完整得分表或整周 ZIP，核对周次、管理寝室数、有检查记录和未查到的间数，点「导出本周全表（Excel）」，选择保存位置。
+2. 在「我的寝室范围」选择「学生住宿名单」或「上周查寝成品」，导入自己的完整范围文件。住宿名单可以每名学生一行，楼栋和寝室号可分列，也可合写为 `C16-409`。姓名、班级、床号均可选，无需分数。展开工作表可以查看原始样例，遇到特殊表头可指定列，下次遇到相同表头时会沿用设置。仅写房号的行可补全楼栋，也可逐行忽略并注明原因。
+3. 选择学期和范围开始生效的周次，核对新增及移出寝室，再点「确认并保存范围」。例如第 8 周重新分配，就在同一学期从第 8 周开始使用完整新名单。补做第 7 周仍会采用此前已保存的范围。
+4. 每周选择学校完整得分表或整周 ZIP，核对报表学期、周次及匹配间数，点「导出本周全表（Excel）」，选择保存位置。
 
 全表按楼栋和寝室号匹配，混寝整间保留。同一间寝室一周内多次检查时逐次列出，学校未查到的寝室仍列在表中。缺分显示「未查到」，学校登记的 0 分照常保留。
 
 ## 输入与使用范围
 
 - 支持 `.xls`、`.xlsx` 和包含这些文件的 `.zip`。当前成品版式为每间四个床位。学校评分明细需能识别寝室号、床位 1 至 4 和寝室总分，楼栋与检查日期须能从表格或楼栋文件名确定，例如 `A1_20260907.xls`。
-- 桌面版将寝室范围、周记录和核对说明保存在当前 Windows 用户的 `%LOCALAPPDATA%\DormInspectionReporter\WebView2`。卸载后保留这些资料。换电脑或从便携 HTML 首次切换到桌面版时，请用上周的 Excel 重新确认范围。
+- 桌面版将寝室范围、周记录和核对说明保存在当前 Windows 用户的 `%LOCALAPPDATA%\DormInspectionReporter\WebView2`。卸载后保留这些资料。从 1.1 版升级时，原来正在使用的范围在「原管理学期」下从第 1 周起可用，该学期内重新分配时请沿用这个学期名。换电脑或从便携 HTML 首次切换到桌面版时，请重新确认范围。
 - 同一周再次生成时，以本次选择的完整学校资料替换该周记录。「已知悉」和原因保存在本机，导出的分数沿用学校原始记录。
 
 ## 本地开发

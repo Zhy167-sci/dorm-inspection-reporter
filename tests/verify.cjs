@@ -260,6 +260,58 @@ async function dirtySchoolRowsAndBedEvidence() {
 async function run() {
   await synthetic();
   await dirtySchoolRowsAndBedEvidence();
+  await rosterAndTerms();
+}
+
+async function rosterAndTerms() {
+  const R = api.DORM_ROSTER, T = api.DORM_RANGES;
+  const books = [workbookFile('分配.xlsx', [['名单'], ['姓名','班级','住宿地址'],
+    ['甲','一班','Ｃ１６－４０９'], ['乙','二班','C16栋409室'], ['丙','三班','C6-409'],
+    ['丁','一班','421'], ['戊','一班','待定']])];
+  const [sheet] = (await api.DORM_INPUT.rosterSheets(books)).map(s => R.setup(s, {}));
+  let parsed = R.collect([sheet]);
+  assert.equal(parsed.problems.length, 2);
+  assert.equal(parsed.profile.rooms.length, 2);
+  assert.ok(parsed.problems[0].where.includes('第6行'));
+  sheet.fixes.set(5, {building:'C16',room:'421'});
+  sheet.fixes.set(6, {skip:true,reason:'走读'});
+  parsed = R.collect([sheet]);
+  assert.equal(parsed.problems.length, 0);
+  assert.ok(parsed.profile.skipped[0].includes('走读'));
+  assert.deepEqual(Array.from(parsed.profile.rooms[0].unknownBeds), [1,2,3,4]);
+  assert.deepEqual(Array.from(parsed.profile.rooms[0].classes), ['一班','二班']);
+  const other = workbookFile('第二次分配.xlsx', [
+    ['学员','院区栏','门牌栏','床号'], ['己','C16','409',2], ['庚','C8','305',1], ['辛','C8','305',1]]);
+  const [nextSheet] = await api.DORM_INPUT.rosterSheets([other]);
+  const layout = {room:2,building:1,name:0,classes:-1,bed:3};
+  R.setup(nextSheet,{[R.signature(nextSheet.rows[0])]:layout});
+  const next = R.collect([nextSheet]).profile;
+  assert.equal(next.rooms[0].lastBeds[1], '己');
+  assert.ok(next.warnings.some(s => s.includes('多个姓名')));
+  const old = T.restore({activeId:'old',entries:[{id:'old',profile:parsed.profile}]},'原管理学期');
+  assert.equal(T.effective(old.entries,'原管理学期',7).id,'old');
+  const entries = [{term:'2026秋',start:1,profile:parsed.profile},{term:'2026秋',start:8,profile:next},
+    {term:'2027春',start:2,profile:next}];
+  assert.equal(T.effective(entries,'2027春',1),null);
+  assert.equal(T.effective(entries,'2026秋',10).profile,next);
+  const diff = T.changes(parsed.profile,next);
+  assert.deepEqual(Array.from(diff.added),['C8－305']);
+  assert.deepEqual(Array.from(diff.removed),['C6－409','C16－421']);
+  const school = workbookFile('学校周表.xlsx', [
+    ['楼栋','寝室号','检查日期','床位1','床位2','床位3','床位4','寝室得分'],
+    ['C16','409','2026-10-15','室友乙 0','己 90','','',45],['C8','305','2026-10-15','庚 90','','','',90]]);
+  const data = await api.DORM_INPUT.readWeek([school]);
+  for (const week of [8,7]) {
+    const report = api.DORM_REPORT.prepare(T.effective(entries,'2026秋',week).profile,data,'第'+week+'周');
+    const out = await readWorkbook((await api.DORM_REPORT.exportFull(report)).full);
+    const body = sheetRows(out.worksheets[0]).slice(2);
+    assert.equal(out.worksheets.length,1);
+    assert.equal(body.length,week===7?3:2);
+    assert.equal(body.find(r=>r[1]==='C16' && r[2]==='409')[6],'室友乙 0');
+    if (week===7) assert.ok(body.some(r=>r[1]==='C6' && r[6]==='未查到' && r.at(-1)==='未查到'));
+    else assert.ok(body.some(r=>r[1]==='C8' && r.at(-1)===90));
+  }
+  console.log('通过：无分名单、列映射、逐行修正、跨学期、版本升级，以及换名单前后两周的 Excel 回读');
 }
 
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -272,8 +272,8 @@
         if (lowScoreList.test(sheet)) { recognized = true; continue; }
         const rows = sheetRows(wb, sheet);
         if (!rows.some(r => r.some(v => text(v)))) continue;
-        if (rosterHeader(rows)) { recognized = true; warnings.push(file.name + ' / ' + sheet + '：名单不含本周查寝成绩。'); continue; }
         const col = columns(rows);
+        if (!col && rosterHeader(rows)) { recognized = true; warnings.push(file.name + ' / ' + sheet + '：名单不含本周查寝成绩。'); continue; }
         if (!col) {
           if (summaryBook || summarySheet.test(sheet) || auxiliary.test(sheet)) { recognized = true; continue; }
           warnings.push(file.name + ' / ' + sheet + '：未识别为含四个床位的评分页。'); continue;
@@ -352,5 +352,29 @@
     }
     return { week, records, warnings, rowWarnings };
   }
-  root.DORM_INPUT = { readScope, readWeek, key };
+  async function rosterSheets(files) {
+    const sheets = [];
+    for (const book of await spreadsheets(files)) {
+      const wb = readBook(book);
+      for (const name of wb.SheetNames) {
+        const rows = sheetRows(wb, name);
+        if (rows.some(row => row.some(v => text(v)))) {
+          const ws = wb.Sheets[name];
+          const start = root.XLSX.utils.decode_range(ws['!ref']).s;
+          // Propagate only vertically merged cells. An ordinary blank building needs review.
+          for (const {s,e} of ws['!merges'] || []) {
+            if (s.c !== e.c || s.r === e.r) continue;
+            const col = s.c - start.c;
+            const value = rows[s.r - start.r]?.[col];
+            if (!text(value)) continue;
+            for (let r = s.r + 1; r <= e.r && r - start.r < rows.length; r++) rows[r-start.r][col] = value;
+          }
+          sheets.push({source: book.name + ' / ' + name, rows, offset: start.r, scoreSheet: !!columns(rows)});
+        }
+      }
+    }
+    if (!sheets.length) throw new Error('名单中没有可读取的数据。');
+    return sheets;
+  }
+  root.DORM_INPUT = { readScope, readWeek, rosterSheets, building, newRoom, key };
 })(globalThis);
