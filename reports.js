@@ -30,7 +30,9 @@
   function prepare(profile, data, week) {
     if (!/^第[1-9]\d*周$/.test(week)) throw new Error('请填写本次报表的周次。');
     if (!profile?.rooms?.length || !Array.isArray(profile.members)) throw new Error('请先确认管理范围。');
-    if (!data?.records?.length) throw new Error('学校文件中没有有效的检查记录。');
+    if (!Array.isArray(data?.records) || (!data.records.length && data.emptyInspection !== true)) {
+      throw new Error('请先导入可识别的学校评分表。');
+    }
     const rooms = new Map(profile.rooms.map(room => [key(room.building, room.room), room]));
     const members = membersByRoom(profile);
     const covered = new Set();
@@ -57,7 +59,9 @@
           warning.building + '－' + warning.room + '（' + warning.source + '）' + warning.message);
       }
     }
-    if (checksByRoom.size === 0) {
+    if (data.emptyInspection && !data.records.length) {
+      issue('empty-inspection', [...rooms.keys()].sort(), '已识别学校评分表，表中没有检查记录。请核对本周文件，范围内所有寝室将显示「未查到」。');
+    } else if (checksByRoom.size === 0) {
       issue('no-match', [...rooms.keys()].sort(), '学校文件中的检查记录与已保存范围没有重合。请核对文件和楼栋编号。本次全表的所有寝室都将显示「未查到」。');
     }
     for (const [k, scopeRoom] of rooms) {

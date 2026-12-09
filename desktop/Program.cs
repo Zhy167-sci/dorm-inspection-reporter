@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.ApplicationServices;
 using Microsoft.Web.WebView2.Core;
@@ -42,8 +45,11 @@ internal sealed class DesktopApp : WindowsFormsApplicationBase
 internal sealed class ReportWindow : Form
 {
     private const string Host = "dorm-report.example";
+    private const string PageUrl = "https://" + Host + "/index.html";
     private const string RuntimeUrl = "https://developer.microsoft.com/microsoft-edge/webview2/#download-section";
     private readonly WebView2 view = new WebView2();
+    private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    private bool saving;
 
     internal ReportWindow()
     {
@@ -73,14 +79,14 @@ internal sealed class ReportWindow : Form
                 throw new FileNotFoundException("缺少程序界面文件，请重新运行安装包。");
             page.SetVirtualHostNameToFolderMapping(Host, content, CoreWebView2HostResourceAccessKind.Deny);
             page.Settings.AreHostObjectsAllowed = false;
-            page.Settings.IsWebMessageEnabled = false;
+            page.Settings.IsWebMessageEnabled = true;
             page.Settings.IsStatusBarEnabled = false;
             page.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e) {
-                e.Cancel = e.Uri != "https://" + Host + "/index.html";
+                e.Cancel = e.Uri != PageUrl;
             };
             page.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
-            page.DownloadStarting += SaveExcel;
-            page.Navigate("https://" + Host + "/index.html");
+            page.WebMessageReceived += ReceiveSaveRequest;
+            page.Navigate(PageUrl);
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -98,35 +104,65 @@ internal sealed class ReportWindow : Form
         }
     }
 
-    private void SaveExcel(object sender, CoreWebView2DownloadStartingEventArgs e)
+    private void ReceiveSaveRequest(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        var deferral = e.GetDeferral();
-        e.Handled = true;
-        // Show modal UI after returning from the WebView2 callback.
-        BeginInvoke(new Action(delegate {
-            try
+        if (e.Source != PageUrl || IsDisposed) return;
+        Dictionary<string, string> request;
+        try { request = json.Deserialize<Dictionary<string, string>>(e.WebMessageAsJson); }
+        catch (ArgumentException) { return; }
+        catch (InvalidOperationException) { return; }
+        string type, id, name, base64;
+        Guid guid;
+        if (request == null || !request.TryGetValue("type", out type) || type != "save-excel" ||
+            !request.TryGetValue("id", out id) || !Guid.TryParseExact(id, "D", out guid)) return;
+        if (saving || !request.TryGetValue("name", out name) || String.IsNullOrWhiteSpace(name) ||
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !IsWorkbookPath(name) ||
+            !request.TryGetValue("base64", out base64) || String.IsNullOrEmpty(base64))
+        {
+            SendResult(id, "failed", null, saving ? "另一个文件正在保存，请稍后重试。" : "未收到完整的 Excel 文件，请重新生成。");
+            return;
+        }
+        saving = true;
+        // Return from the WebView2 event before opening a modal dialog.
+        BeginInvoke(new Action(() => SaveExcel(id, name, base64)));
+    }
+
+    private static bool IsWorkbookPath(string path)
+    {
+        return String.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async void SaveExcel(string id, string name, string base64)
+    {
+        try
+        {
+            using (var dialog = new SaveFileDialog {
+                Title = "保存本周查寝全表", Filter = "Excel 工作簿 (*.xlsx)|*.xlsx",
+                DefaultExt = "xlsx", FileName = name, RestoreDirectory = true, OverwritePrompt = true
+            })
             {
-                using (var dialog = new SaveFileDialog {
-                    Title = "保存本周查寝全表", Filter = "Excel 工作簿 (*.xlsx)|*.xlsx",
-                    DefaultExt = "xlsx", FileName = Path.GetFileName(e.ResultFilePath),
-                    RestoreDirectory = true, OverwritePrompt = true
-                })
+                if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
-                    if (dialog.ShowDialog(this) != DialogResult.OK)
-                    {
-                        e.Cancel = true;
-                        return;
-                    }
-                    e.ResultFilePath = dialog.FileName;
-                    var download = e.DownloadOperation;
-                    download.StateChanged += delegate {
-                        if (!IsDisposed && download.State == CoreWebView2DownloadState.Interrupted)
-                            BeginInvoke(new Action(delegate { MessageBox.Show(this, "Excel 未能保存。请检查目标文件夹或关闭已打开的同名文件后重试。",
-                                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }));
-                    };
+                    SendResult(id, "cancelled", null, null);
+                    return;
                 }
+                string target = dialog.FileName;
+                if (!IsWorkbookPath(target)) throw new IOException("文件名应以 .xlsx 结尾。");
+                bool replace = File.Exists(target);
+                await Task.Run(() => SaveWorkbook.Write(target, Convert.FromBase64String(base64), replace));
+                SendResult(id, "saved", target, null);
             }
-            finally { deferral.Complete(); }
-        }));
+        }
+        catch (Exception ex)
+        {
+            SendResult(id, "failed", null, ex.Message + " 请检查文件名、目录权限或同名工作簿，再次保存。");
+        }
+        finally { saving = false; }
+    }
+
+    private void SendResult(string id, string status, string path, string error)
+    {
+        if (!IsDisposed && !Disposing && view.CoreWebView2 != null && view.CoreWebView2.Source == PageUrl)
+            view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type = "excel-saved", id, status, path, error }));
     }
 }

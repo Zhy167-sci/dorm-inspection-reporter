@@ -22,7 +22,7 @@
       const title = el('summary');
       const inner = el('div');
       inner.className = 'inner';
-      const draw = () => {
+      const draw = focusField => {
         inner.replaceChildren();
         if (sheet.scoreSheet) {
           title.textContent = sheet.source + ' · 评分页';
@@ -34,7 +34,8 @@
         include.type = 'checkbox';
         include.checked = sheet.included;
         field(inner, '纳入这张工作表 ', include);
-        include.onchange = () => { sheet.included = include.checked; draw(); update(); };
+        include.onchange = () => { sheet.included = include.checked; draw('include'); update(); };
+        if (focusField === 'include') include.focus();
         if (!sheet.included) return;
         const fields = el('div');
         fields.className = 'fields';
@@ -47,8 +48,9 @@
         header.onchange = () => {
           const idx = Number(header.value) - sheet.offset - 1;
           if (Number.isInteger(idx) && idx >= 0 && idx < sheet.rows.length) R.configure(sheet, idx, formats);
-          draw(); update();
+          draw('header'); update();
         };
+        if (focusField === 'header') header.focus();
         const headings = sheet.rows[sheet.header];
         for (const [key, caption] of Object.entries(R.titles)) {
           const select = field(fields, caption, el('select'));
@@ -64,6 +66,9 @@
           const tr = table.insertRow();
           for (const cell of row) tr.append(el(i ? 'td' : 'th', cell));
         });
+        sample.tabIndex = 0;
+        sample.setAttribute('role','region');
+        sample.setAttribute('aria-label', sheet.source + ' 原始样例');
         sample.append(table); inner.append(sample);
         const reset = el('button', '重置本表的逐行修正');
         reset.type = 'button'; reset.className = 'secondary';

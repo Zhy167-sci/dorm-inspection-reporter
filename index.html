@@ -9,7 +9,7 @@
     *{box-sizing:border-box}
     body{margin:0;background:#f3f6f2;color:var(--ink);font:16px/1.6 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
     header{background:#143e32;color:#fff;border-bottom:5px solid #abd8b7}
-    header>div,main{max-width:980px;margin:auto;padding:26px clamp(16px,4vw,42px)}
+    header>div,main{width:100%;max-width:1120px;margin:auto;padding:22px clamp(16px,4vw,42px)}
     header p{margin:5px 0 0;color:#d8eadd}
     h1,h2,h3,p{margin-top:0} h1{font-size:clamp(28px,4vw,38px);letter-spacing:.03em;line-height:1.3;margin-bottom:0}
     h2,summary{font-size:21px;font-weight:700} h2,h3{margin-bottom:9px} h3{font-size:17px}
@@ -36,7 +36,7 @@
     .issue-fields{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:14px}.issue-fields label{display:flex;align-items:center;gap:5px}
     .issue-fields input[type=text]{width:clamp(155px,28vw,335px);min-height:34px;padding:4px 8px}
     .downloads{margin-top:10px}.downloads a{display:inline-block;margin:3px 8px 3px 0}
-    .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+    .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
     .metrics div{background:var(--soft);padding:10px 14px;border-radius:8px}
     .metrics dt{font-size:13px;color:var(--muted)}.metrics dd{margin:0;color:var(--accent);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
     .review-details{margin:12px 0}.review-details summary{font-size:15px;padding:9px 13px}
@@ -46,16 +46,26 @@
     .sample{overflow:auto;margin:8px 0}.sample table{border-collapse:collapse;font-size:13px;white-space:nowrap}
     .sample th,.sample td{text-align:left;padding:4px 9px;border:1px solid var(--edge)}
     #range-changes,#range-history,#saved-skips{white-space:pre-line;overflow-wrap:anywhere;max-height:12em;overflow:auto}
-    @media(max-width:520px){.metrics{gap:5px}.metrics div{padding:8px}.metrics dd{font-size:23px}}
+    main>*{min-width:0}.inner,.fields>label,#review{min-width:0}.fields>label>input{min-width:0}
+    #scope-panel{overflow-wrap:anywhere}#scope-panel>summary{line-height:1.4}.scope-count{display:inline-block}
+    #workspace[data-stage=setup] #scope-panel,#workspace[data-stage=draft] #scope-panel,#workspace[data-stage=weekly] #week-panel{border-top:4px solid var(--accent)}
+    #workspace[data-stage=setup] #scope-files::file-selector-button,#workspace[data-stage=weekly] #week-files::file-selector-button{background:var(--accent);color:#fff;cursor:pointer}
+    .summary-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.summary-row h3,.summary-row p{margin-bottom:0}
+    #result-summary{margin-top:4px;color:var(--muted);overflow-wrap:anywhere}
+    .preview-scroll{overflow:auto;max-height:24rem;border:1px solid var(--edge);border-radius:6px}.preview-scroll table{width:100%;border-collapse:separate;border-spacing:0;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
+    .preview-scroll th,.preview-scroll td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--edge)}.preview-scroll th{position:sticky;top:0;background:var(--soft);color:var(--accent)}
+    .preview-scroll tbody tr:nth-child(even){background:#f7faf7}#preview-count{margin:8px 0}.review-details .fields{margin-top:0}
+    .file-field input{width:100%}button:hover:not(:disabled),.download:hover{filter:brightness(.94)}.optional-group{margin:12px 0 0}
+    @media(max-width:640px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.metrics div{padding:8px 12px}.metrics dd{font-size:23px}.summary-row{align-items:flex-start}.file-field{flex-basis:100%}}
     [hidden]{display:none!important}
   </style>
 </head>
 <body>
   <header><div><h1>宿舍查寝汇总</h1><p>按我的寝室范围，从学校周表生成一张查寝全表。</p></div></header>
-  <main>
+  <main id="workspace" data-stage="setup">
     <p class="notice" id="storage-status" role="status" hidden></p>
     <details id="scope-panel" open>
-      <summary>我的寝室范围 <span id="scope-count" class="scope-count"></span></summary>
+      <summary id="scope-toggle"><span id="scope-title">建立管理范围</span> <span id="scope-count" class="scope-count"></span></summary>
       <div class="inner">
         <p id="active-scope">尚未保存管理范围。</p>
         <p id="range-history" class="hint"></p>
@@ -86,35 +96,49 @@
         </div>
       </div>
     </details>
-    <section aria-labelledby="week-title">
-      <h2 id="week-title">本周查寝</h2>
+    <section id="week-panel" aria-labelledby="week-title">
+      <h2 id="week-title">导入学校周表</h2>
       <p id="week-hint" class="hint">保存管理范围后，选择学校本周的逐次查寝明细或楼栋原包。</p>
       <div class="fields">
         <label>报表学期<select id="report-term"></select></label>
         <label class="file-field">学校下发的完整周表（Excel 或 ZIP）
           <input type="file" id="week-files" multiple accept=".xlsx,.xls,.zip" disabled>
         </label>
-        <label>周次<input type="text" id="week" placeholder="如 第15周" autocomplete="off" disabled></label>
+        <label>报表周次<input type="text" id="week" placeholder="如 第15周" autocomplete="off" disabled></label>
       </div>
       <p id="week-status" class="status" role="status"></p>
       <ul id="week-warnings" class="warning-list" hidden></ul>
       <div id="review" hidden>
-        <h3>核对本周记录</h3>
-        <dl class="metrics">
-          <div><dt>管理寝室</dt><dd id="room-count">0</dd></div>
-          <div><dt>有检查记录</dt><dd id="checked-count">0</dd></div>
-          <div><dt>未查到</dt><dd id="missing-count">0</dd></div>
-        </dl>
-        <p id="result-summary"></p>
-        <details id="review-details" class="review-details" hidden><summary id="review-caption">核对与备注</summary>
-          <div class="inner"><p id="issues-hint" class="hint">可选填原因或标记已知悉，得分按学校记录填写。</p>
-          <ul id="issues" class="issue-list"></ul></div>
-        </details>
-        <button id="generate" type="button">导出本周全表（Excel）</button>
+        <div class="summary-row"><div><h3 id="result-title" tabindex="-1">周报结果</h3><p id="result-summary"></p></div>
+          <button id="generate" type="button">保存 Excel 全表</button>
+        </div>
         <p id="export-status" class="status" role="status"></p>
         <div id="downloads" class="downloads" hidden>
           <a id="full-link" class="download secondary">再次保存全表</a>
         </div>
+        <dl class="metrics">
+          <div><dt>管理寝室</dt><dd id="room-count">0</dd></div>
+          <div><dt>有检查记录</dt><dd id="checked-count">0</dd></div>
+          <div><dt>未查到</dt><dd id="missing-count">0</dd></div>
+          <div><dt>导出行数</dt><dd id="row-count">0</dd></div>
+        </dl>
+        <details id="preview-details" class="review-details"><summary>全表预览</summary><div class="inner">
+          <div class="fields"><label>筛选楼栋<select id="preview-building"></select></label>
+            <label>查找房号<input type="text" id="preview-room" maxlength="50" placeholder="输入全部或部分房号" autocomplete="off"></label>
+          </div>
+          <p id="preview-count" class="hint" role="status"></p>
+          <div id="preview-scroll" class="preview-scroll" tabindex="0" role="region" aria-label="全表预览，可滚动查看所有行列">
+            <table aria-label="周报全表"><thead><tr id="preview-head"></tr></thead><tbody id="preview-rows"></tbody></table>
+          </div>
+          <div id="preview-pages" class="actions" hidden><button id="preview-prev" class="secondary" type="button">上一页</button><button id="preview-next" class="secondary" type="button">下一页</button></div>
+        </div></details>
+        <details id="review-details" class="review-details" hidden><summary id="review-caption">核对与备注</summary>
+          <div class="inner"><p id="issues-hint" class="hint">可标记已知悉并记录原因。说明保存在本机，得分取自学校原表。</p>
+          <ul id="issues" class="issue-list"></ul></div>
+        </details>
+        <details id="missing-details" class="review-details optional-group" hidden><summary id="missing-caption">缺查记录与备注</summary>
+          <div class="inner"><ul id="missing-issues" class="issue-list"></ul></div>
+        </details>
       </div>
     </section>
   </main>

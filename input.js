@@ -12,6 +12,7 @@
   const lowScoreList = /低分|低于\s*\d+\s*分/;
   const spreadsheet = /\.xlsx?$/i;
   const numberedCopy = /\s*[（(]\d+[)）](?=\.xlsx?$)/i;
+  const excelError = /^#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|SPILL!|CALC!|ERROR!)$/i;
 
   function building(value) {
     const v = clean(value).toUpperCase().replace(/(?:号楼|楼栋|栋|楼)$/, '');
@@ -87,6 +88,15 @@
   function sheetRows(wb, sheet) {
     return root.XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, raw: true, defval: '', blankrows: true });
   }
+  function restoreExcelErrors(ws, rows, start) {
+    // SheetJS 默认把错误单元格转换成空字符串，会把公式错误误认为正常缺查。
+    for (const address in ws) {
+      const cell = ws[address];
+      if (cell?.t !== 'e') continue;
+      const pos = root.XLSX.utils.decode_cell(address);
+      if (rows[pos.r - start.r]) rows[pos.r - start.r][pos.c - start.c] = cell.w || '#ERROR!';
+    }
+  }
   function preamble(rows, col) {
     return rows.slice(0, col.header).flat().map(text).filter(Boolean).join(' ');
   }
@@ -114,6 +124,10 @@
   function bed(value, onError) {
     if (noValue(value) || /^(空床|空床位|无人)$/.test(clean(value))) return null;
     const v = text(value);
+    if (excelError.test(v)) {
+      if (onError) onError(v);
+      return { name: '', score: null };
+    }
     const missing = /^(.*?)\s*(?:未查到|未查|无成绩|缺分)$/.exec(v);
     // 同时支持「张三 80」和「张三80」。数字尾串必须整体合法，不能截取坏小数的一部分。
     const tail = /^(.*?)\s+([+−.\d-][^\s]*)$/.exec(v) ||
@@ -262,20 +276,25 @@
 
   async function readWeek(files) {
     const warnings = [], rowWarnings = [], weeks = new Set(), records = [], seen = [];
-    let skippedDates = 0, missingBuildings = 0, placeholders = 0;
+    let scoreSheets = 0, skippedDates = 0, missingBuildings = 0, missingRooms = 0, unknownSheets = 0;
     for (const file of await spreadsheets(files)) {
       if (lowScoreList.test(basename(file.name))) { warnings.push(basename(file.name) + '：已跳过低分名单。'); continue; }
       const wb = readBook(file), batch = [], localWarnings = [];
       const summaryBook = auxiliary.test(basename(file.name));
-      let recognized = summaryBook, omitted = 0, unlocated = 0;
+      let recognized = summaryBook, omitted = 0, unlocated = 0, unidentified = 0;
       for (const sheet of wb.SheetNames) {
         if (lowScoreList.test(sheet)) { recognized = true; continue; }
         const rows = sheetRows(wb, sheet);
+        const ws = wb.Sheets[sheet];
+        if (!ws['!ref']) continue;
+        const start = root.XLSX.utils.decode_range(ws['!ref']).s;
+        restoreExcelErrors(ws, rows, start);
         if (!rows.some(r => r.some(v => text(v)))) continue;
         const col = columns(rows);
         if (!col && rosterHeader(rows)) { recognized = true; warnings.push(file.name + ' / ' + sheet + '：名单不含本周查寝成绩。'); continue; }
         if (!col) {
           if (summaryBook || summarySheet.test(sheet) || auxiliary.test(sheet)) { recognized = true; continue; }
+          unknownSheets++;
           warnings.push(file.name + ' / ' + sheet + '：未识别为含四个床位的评分页。'); continue;
         }
         recognized = true;
@@ -288,6 +307,12 @@
           && /查寝全表|寝室均分/.test(sheet + intro + basename(file.name));
         if (isPriorAverage) throw new Error(file.name + ' / ' + sheet + '：这是周平均成品，无法恢复每次原分，请选择学校原始评分。');
         const bld = col.building >= 0 ? '' : buildingFromSheet(file.name, sheet, intro);
+        if (col.building < 0 && !bld) {
+          unknownSheets++;
+          warnings.push(file.name + ' / ' + sheet + '：未能从评分表或文件名识别楼栋，已跳过这张工作表。');
+          continue;
+        }
+        scoreSheets++;
         addWeeks(weeks, file.name + ' ' + sheet + ' ' + intro);
         const nameDate = calendarDate(basename(file.name)), titleDate = calendarDate(intro);
         if (nameDate && titleDate && nameDate !== titleDate) {
@@ -295,16 +320,19 @@
         }
         for (let i = col.header + 1; i < rows.length; i++) {
           const row = rows[i], room = roomId(row[col.room]);
-          if (!room) continue;
+          if (!room || excelError.test(text(row[col.room]))) {
+            if (row.some(v => text(v))) unidentified++;
+            continue;
+          }
           addWeeks(weeks, row[col.week]);
+          const rowBuilding = bld || building(row[col.building]);
+          if (noValue(rowBuilding) || excelError.test(rowBuilding)) { unlocated++; continue; }
           const scoreCell = row[col.score], dateCell = row[col.date];
           const problems = [];
           const beds = col.beds.map((c, idx) => bed(row[c], token => problems.push(
             (idx + 1) + '床的得分「' + token + '」无法解析，已保留姓名并将该床分数记为缺失')));
           if (noValue(scoreCell) && !problems.length && !beds.some(b => b?.score != null) && noValue(dateCell)) { omitted++; continue; }
-          const location = file.name + ' / ' + sheet + ' 第' + (i + 1) + '行';
-          const rowBuilding = bld || building(row[col.building]);
-          if (noValue(rowBuilding)) { unlocated++; continue; }
+          const location = file.name + ' / ' + sheet + ' 第' + (start.r + i + 1) + '行';
           const rowDate = calendarDate(dateCell, wb.Workbook?.WBProps?.date1904);
           const date = noValue(dateCell) ? nameDate || titleDate : rowDate;
           const roomScore = noValue(scoreCell) ? null : decimal(scoreCell);
@@ -328,9 +356,10 @@
       }
       if (!recognized) throw new Error(file.name + '：未找到有效评分表头，请检查楼栋、寝室号、床位1～4和总分／寝室得分。');
       if (unlocated) warnings.push(file.name + '：有 ' + unlocated + ' 行缺少楼栋，无法定位管理范围，已跳过。');
+      if (unidentified) warnings.push(file.name + '：有 ' + unidentified + ' 行未识别出寝室号，已跳过。');
       if (omitted) warnings.push(file.name + '：已跳过 ' + omitted + ' 条未查或空白占位。');
       missingBuildings += unlocated;
-      placeholders += omitted;
+      missingRooms += unidentified;
       const signature = JSON.stringify([batch.map(r => [r.building, r.room, r.date, r.roomScore, r.beds]), localWarnings.map(w => w.identity)]);
       const canonicalName = basename(file.name).replace(numberedCopy, '').toLowerCase();
       const duplicate = seen.find(old => old.signature === signature &&
@@ -342,15 +371,18 @@
       for (const warning of localWarnings) rowWarnings.push(warning);
     }
     const week = decideWeek(weeks, warnings);
-    if (!records.length) {
+    // 只有正确的评分页全部为空或未查占位时，零条记录才可用于出表。
+    const emptyInspection = !records.length && scoreSheets > 0 && !skippedDates && !missingBuildings && !missingRooms && !unknownSheets;
+    if (!records.length && !emptyInspection) {
       const reasons = [];
       if (skippedDates) reasons.push(skippedDates + ' 行缺少有效检查日期');
       if (missingBuildings) reasons.push(missingBuildings + ' 行缺少楼栋');
-      if (placeholders) reasons.push(placeholders + ' 行为未查或空白占位');
+      if (missingRooms) reasons.push(missingRooms + ' 行缺少有效寝室号');
+      if (unknownSheets) reasons.push(unknownSheets + ' 张工作表无法识别');
       throw new Error('未找到本周有效原始检查记录。' + (reasons.length ? reasons.join('，') + '。' : '') +
         '请提供楼栋评分表或含四个床位的合并评分明细。');
     }
-    return { week, records, warnings, rowWarnings };
+    return { week, records, warnings, rowWarnings, emptyInspection };
   }
   async function rosterSheets(files) {
     const sheets = [];

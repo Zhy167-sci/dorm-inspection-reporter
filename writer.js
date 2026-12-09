@@ -159,27 +159,28 @@
     });
   }
 
+  const fullHeaders = ['序号', '楼栋', '寝室号', '检查日期', '专业', '班级', '床位1', '床位2', '床位3', '床位4', '总分'];
+
+  function fullRowValues(row, index) {
+    const majors = Array.isArray(row.majors) ? row.majors.join('+') : row.majors;
+    return [index + 1, row.bld, row.room, row.date || '—', majors, row.cls,
+      ...row.beds.map(bed => bedText(bed, EMPTY)), row.roomScore === null ? '未查到' : row.roomScore];
+  }
+
   /** 全表：一周一张，所有寝室按楼栋号 → 门牌号排 */
   function fullSheet(wb, week, rows) {
     const ws = wb.addWorksheet('查寝全表');
-    const body = [];
     const bad = new Set();
 
     rows.forEach((r, i) => {
-      const beds = r.beds.map(b => bedText(b, EMPTY));
-      const majors = Array.isArray(r.majors) ? r.majors.join('+') : r.majors;
       if (r.roomScore === null || r.beds.some(b => !b || b.score === null)) bad.add(i);
-      body.push([
-        i + 1, r.bld, r.room, r.date || '—', majors, r.cls, ...beds,
-        r.roomScore === null ? '未查到' : r.roomScore,
-      ]);
     });
 
     return writeTable(ws, {
       title: `查寝全表（${week}）`,
       subtitle: `${week}　共 ${rows.length} 条检查记录　总分，不平均、不改分`,
-      headers: ['序号', '楼栋', '寝室号', '检查日期', '专业', '班级', '床位1', '床位2', '床位3', '床位4', '总分'],
-      body,
+      headers: fullHeaders,
+      body: rows.map(fullRowValues),
       widths: [6, 7, 9, 14, 9, 26, 17, 17, 17, 17, 18],
       landscape: true,
       badRows: bad,
@@ -222,5 +223,5 @@
     return ws;
   }
 
-  return { writeTable, classSheet, buildingSheet, fullSheet, lowScoreSheet, fmtNum };
+  return { writeTable, classSheet, buildingSheet, fullSheet, fullHeaders, fullRowValues, lowScoreSheet, fmtNum };
 }));

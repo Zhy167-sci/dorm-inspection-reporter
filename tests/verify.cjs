@@ -261,6 +261,57 @@ async function run() {
   await synthetic();
   await dirtySchoolRowsAndBedEvidence();
   await rosterAndTerms();
+  await emptySchoolWeek();
+}
+
+async function emptySchoolWeek() {
+  const profile = { rooms: [api.DORM_INPUT.newRoom('C6', '101'), api.DORM_INPUT.newRoom('A6', '101')], members: [] };
+  profile.rooms[0].lastBeds[0] = '甲';
+  const header = ['楼栋', '寝室号', '检查日期', '床位1', '床位2', '床位3', '床位4', '总分'];
+  const merged = rows => workbookFile('学校明细_第15周.xlsx', [header, ...rows]);
+  const headerOnly = merged([]);
+  const placeholders = merged([['C6','101','—','甲 未查到','空床','空床','空床','未查到']]);
+  for (const file of [headerOnly, placeholders, workbookFile('C6_第15周.xlsx', [rawHeaders])]) {
+    const data = await api.DORM_INPUT.readWeek([file]);
+    assert.equal(data.emptyInspection, true);
+    assert.equal(data.records.length, 0);
+    const result = api.DORM_REPORT.prepare(profile, data, data.week);
+    assert.equal(result.matchedRooms, 0);
+    assert.equal(result.roomCount, 2);
+    assert.ok(result.issues.some(i => i.kind === 'empty-inspection'));
+    const full = await readWorkbook((await api.DORM_REPORT.exportFull(result)).full);
+    const rows = sheetRows(full.worksheets[0]).slice(2);
+    assert.deepEqual(rows.map(r => [r[1],r[2],r[3],r.at(-1)]),
+      [['A6','101','—','未查到'], ['C6','101','—','未查到']]);
+    assert.equal(rows[1][6], '甲 未查到');
+  }
+  assert.throws(() => api.DORM_REPORT.prepare(profile, {records: []}, '第15周'));
+  const read = (...files) => api.DORM_INPUT.readWeek(files);
+  const badDate = merged([['C6','101','日期录错','甲 0','','','',0]]);
+  await assert.rejects(read(headerOnly,badDate), /检查日期/);
+  await assert.rejects(read(placeholders,merged([['','101','','','','','','未查到']])), /缺少楼栋/);
+  await assert.rejects(read(merged([['C6','','2026-12-07','甲 0','','','',0]])), /寝室号/);
+  await assert.rejects(read(workbookFile('成绩.xlsx', [rawHeaders])), /无法识别/);
+  await assert.rejects(read(workbookFile('住宿名单.xlsx', [['学号','姓名'],[1,'甲']])));
+  await assert.rejects(read(workbookFile('总表.xlsx', [['班级','均分'],['一班',80]],'班级汇总')));
+  await assert.rejects(read(workbookFile('损坏表头.xlsx', [['楼栋','门牌','随笔'],['C6',101,'错误']])));
+  await assert.rejects(read({name:'学校.xlsx', buffer:new Uint8Array([80,75,3,4])}));
+
+  const wb = api.XLSX.utils.book_new(), ws = {};
+  api.XLSX.utils.sheet_add_aoa(ws, [header, ['C6','101','2026-12-07']], {origin:'C5'});
+  ws.F6 = {t:'e', v:7}; // 第一床的公式报 #DIV/0!。
+  ws.J6 = {t:'e', v:15}; // 总分公式报 #VALUE!。
+  ws['!ref'] = 'C5:J6';
+  api.XLSX.utils.book_append_sheet(wb,ws,'学校明细');
+  const formulaError = {name:'学校第15周.xlsx', buffer:api.XLSX.write(wb,{type:'array',bookType:'xlsx'})};
+  const data = await read(formulaError);
+  assert.equal(data.emptyInspection, false);
+  assert.equal(data.records[0].source, '学校第15周.xlsx / 学校明细 第6行');
+  assert.equal(data.records[0].roomScore, null);
+  assert.equal(data.records[0].beds[0].score, null);
+  assert.match(data.rowWarnings[0].message, /#DIV\/0!/);
+  assert.match(data.rowWarnings[0].message, /#VALUE!/);
+  console.log('通过：合法空周逐格回读、坏文件和无效行拦截、Excel 错误单元格与原始行号');
 }
 
 async function rosterAndTerms() {
