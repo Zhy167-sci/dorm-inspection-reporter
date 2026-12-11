@@ -1,4 +1,4 @@
-/* 原交付工具的文本、周次、寝室号和姓名规范化。 */
+/* Text, week, room number and name normalization from the original reporting tool. */
 (function (root) {
   'use strict';
 
@@ -6,17 +6,17 @@
     if (v === null || v === undefined) return '';
     if (typeof v === 'number') return String(v);
     let s = String(v);
-    // 全角 -> 半角（FF01-FF5E -> 21-7E）
+    // Convert fullwidth ASCII characters (FF01–FF5E) to ASCII (21–7E).
     s = s.replace(/[\uFF01-\uFF5E]/g, ch =>
       String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
-    s = s.replace(/\u3000/g, ' ');        // 全角空格
+    s = s.replace(/\u3000/g, ' ');        // Fullwidth space.
     return s.trim();
   }
 
   const CN_DIGIT = { 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 
-  /** 中文数字转整数，支持 1~99：三 -> 3，十二 -> 12，二十一 -> 21。
-   *  学校文件里「3号楼」和「三号楼」会混着出现。 */
+  /** Convert Chinese numerals from 1 to 99 to integers, e.g. 三 → 3, 十二 → 12, 二十一 → 21.
+   * School files may use both 3号楼 and 三号楼 for Building 3. */
   function cnToInt(text) {
     if (!text) return null;
     if (/^\d+$/.test(text)) return parseInt(text, 10);
@@ -37,16 +37,16 @@
     return seen ? total + section : null;
   }
 
-  /** 寝室号归一：'301' '3-301' '301室' 'Ａ－２０１' ' 301 ' -> '301' / 'A201' */
+  /** Normalize room numbers, e.g. '301', '3-301', '301室' and ' 301 ' → '301', 'Ａ－２０１' → 'A201'. */
   function normRoom(v) {
     let s = toText(v).replace(/\s/g, '').toUpperCase();
     s = s.replace(/[－—–_]/g, '-');
     s = s.replace(/(寝室|房间|室)$/, '');
-    s = s.replace(/^\d+-/, '');        // 3-301 -> 301（数字楼栋前缀整个删掉）
-    return s.replace(/-/g, '');        // A-201 -> A201（字母前缀只去连字符）
+    s = s.replace(/^\d+-/, '');        // Drop the numeric building prefix, e.g. 3-301 → 301.
+    return s.replace(/-/g, '');        // Keep the letter prefix and remove the hyphen, e.g. A-201 → A201.
   }
 
-  /** 姓名归一：去掉所有空格，保留少数民族名的间隔号「·」 */
+  /** Remove whitespace from names while preserving the middle dot (·) used in some ethnic minority names. */
   function normName(v) {
     return toText(v).replace(/\s/g, '');
   }

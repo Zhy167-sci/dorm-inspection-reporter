@@ -48,6 +48,15 @@ async function main() {
     '4. 导入第 8 周学校评分明细。3 间寝室导出 3 行，其中 C1-201 为 0 分，B1-101 未查到，A1-101 的混寝室友保留姓名且缺分，可在核对清单记录原因。',
     '5. 重新导入第 7 周学校评分明细。摘要显示采用第 1 周起的范围，A1-102 回到全表。保存 Excel，核对两个检查日期与原分。'
   ].join('\r\n'));
+  zip.file('Demo instructions.txt', '\uFEFF' + [
+    'Dorm Inspection Reporter demo (all records are fictional)', '',
+    'Extract the ZIP and open the app. Create a separate term for the demo, such as "Demo".', '',
+    `1. Select 学生住宿名单 (student housing roster) and import ${names.roster}. Set the roster to take effect in week 1 and confirm the three rooms.`,
+    `2. Import ${names.week7}. The three rooms produce four rows. A1-101 was inspected twice, A1-102 has no inspection record, and B1-101 has its own score of 76.`,
+    `3. Import ${names.nextRoster} and set it to take effect in week 8. The preview adds C1-201 and removes A1-102. To try cancellation, cancel the draft, view the original report, then import the roster again and confirm it.`,
+    `4. Import ${names.week8}. The three rooms produce three rows. C1-201 scored zero, B1-101 has no inspection record, and the roommate in A1-101 is listed by name with a missing score. You can record the reason in the review checklist.`,
+    `5. Import ${names.week7} again. The summary uses the room list effective from week 1, and A1-102 reappears in the full report. Save the Excel file and check the two A1-101 inspections against the original scores (70 on October 12 and 88.5 on October 15).`
+  ].join('\r\n'));
   const target = path.resolve(__dirname, '../dist/评选演示数据.zip');
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));

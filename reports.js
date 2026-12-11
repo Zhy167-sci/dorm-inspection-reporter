@@ -1,4 +1,4 @@
-/* 老师的寝室范围 × 学校逐次评分。本模块只把范围内的行交给报表和历史记录。 */
+/* Combine the teacher's assigned rooms with the school's per-inspection scores. Only in-scope rows enter reports and history. */
 (function (root) {
   'use strict';
 
@@ -177,7 +177,7 @@
     const classes = unique(profile.rooms.flatMap(r => r.classes).concat(profile.members.map(m => m.className))).sort(compare);
     const classBody = classes.map(cls => {
       const rooms = profile.rooms.filter(r => r.classes.includes(cls));
-      // 同专业的寝室才能证明该班专业，混专业房间的标签没有一一对应关系。
+      // Only single-major rooms establish a class's major. Labels in mixed-major rooms do not identify which major belongs to each class.
       const majors = unique(rooms.filter(r => r.majors.length === 1).map(r => r.majors[0]));
       const count = profile.members.filter(m => m.className === cls).length;
       return [cls, majors.length === 1 ? majors[0] : '—', count || '未确认', rooms.length];

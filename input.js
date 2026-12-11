@@ -1,4 +1,4 @@
-/* 浏览器本地导入。范围保留归属证据，本周成绩只来自本次选中的评分文件。 */
+/* Import files locally in the browser. Keep evidence of room and student assignments in the reporting scope. Read this week's scores only from the selected score files. */
 (function (root) {
   'use strict';
   const C = root.CORE;
@@ -89,7 +89,7 @@
     return root.XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, raw: true, defval: '', blankrows: true });
   }
   function restoreExcelErrors(ws, rows, start) {
-    // SheetJS 默认把错误单元格转换成空字符串，会把公式错误误认为正常缺查。
+    // SheetJS converts error cells to empty strings by default, which would make formula errors look like missed inspections.
     for (const address in ws) {
       const cell = ws[address];
       if (cell?.t !== 'e') continue;
@@ -129,7 +129,7 @@
       return { name: '', score: null };
     }
     const missing = /^(.*?)\s*(?:未查到|未查|无成绩|缺分)$/.exec(v);
-    // 同时支持「张三 80」和「张三80」。数字尾串必须整体合法，不能截取坏小数的一部分。
+    // Accept both “张三 80” and “张三80”. Validate the entire numeric suffix so a malformed decimal cannot yield a partial score.
     const tail = /^(.*?)\s+([+−.\d-][^\s]*)$/.exec(v) ||
       /^(.*?)([+−.\d-]+(?:[eE][+\d-]+)?分?)$/.exec(v) ||
       /^(.*?)\s*(待核(?:实)?|待确认|无效|错误|NaN|N\/A|[?？]+)$/i.exec(v);
@@ -174,7 +174,7 @@
     for (const file of await spreadsheets(files)) {
       if (lowScoreList.test(basename(file.name))) continue;
       const wb = readBook(file);
-      // 学校的逐寝明细也可能直接叫「总表」，用实际表头判断是否可用。
+      // A school may name a room-by-room detail sheet “总表”. Check the actual headers to decide whether it can be used.
       const summaryBook = auxiliary.test(basename(file.name));
       let known = summaryBook;
       for (const sheet of wb.SheetNames) {
@@ -351,7 +351,7 @@
           if (!date) continue;
           batch.push({ building: rowBuilding, room, date, roomScore, beds, source: location });
         }
-        // 正式学校的独立楼栋文件将评分正本放在首页，后页可能是旧副本。
+        // In the school's per-building files, the first sheet contains the official scores. Later sheets may be outdated copies.
         if (col.building < 0 && simpleBuilding.test(basename(file.name).split('_')[0]) && sheet === wb.SheetNames[0]) break;
       }
       if (!recognized) throw new Error(file.name + '：未找到有效评分表头，请检查楼栋、寝室号、床位1～4和总分／寝室得分。');
@@ -371,7 +371,7 @@
       for (const warning of localWarnings) rowWarnings.push(warning);
     }
     const week = decideWeek(weeks, warnings);
-    // 只有正确的评分页全部为空或未查占位时，零条记录才可用于出表。
+    // A report with zero records is valid only if all recognized score sheets are empty or contain only missed-inspection placeholders.
     const emptyInspection = !records.length && scoreSheets > 0 && !skippedDates && !missingBuildings && !missingRooms && !unknownSheets;
     if (!records.length && !emptyInspection) {
       const reasons = [];

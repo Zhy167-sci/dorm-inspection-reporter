@@ -119,13 +119,13 @@
   }
 
   function scopeIssueMessages(profile) {
-    // 输入层的记录级问题都有房间位置；未识别的明细页也需要教师判断。
+    // Every record-level import issue identifies a room. Teachers also need to review unrecognized detail sheets.
     return [...new Set(profile?.warnings || [])].filter(msg =>
       /^[^：\s]+#[^：\s]+(?:\s|：)/.test(msg) || msg.includes('未识别为范围明细页'));
   }
 
   async function scopeEvidenceId(inputs) {
-    // 某床的两个冲突姓名可能被读取层剔除，单凭房号或相同提示不能复用旧说明。
+    // The importer may discard conflicting names for the same bed. A matching room number or warning alone cannot justify reusing an earlier explanation.
     const digest = globalThis.crypto?.subtle;
     if (digest) {
       try {
@@ -135,7 +135,7 @@
         }));
         const key = new Uint8Array(await digest.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts.sort()))));
         return Array.from(key, b => b.toString(16).padStart(2, '0')).join('');
-      } catch (error) { /* 无法比对证据时，作为全新的模板处理。 */ }
+      } catch (error) { /* Treat the template as new if the evidence cannot be compared. */ }
     }
     return 'import-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   }
@@ -372,7 +372,7 @@
       for (const sheet of rosterSheets.filter(s => s.included)) formats[Roster.signature(sheet.rows[sheet.header])] = sheet.map;
       putLocal(formatsKey, formats, '名单列设置');
     }
-    // 单独维护正在编制的报表学期，保存其他学期的草稿不切换当前周报。
+    // Track the report term separately so saving a draft for another term keeps the current weekly report open.
     const reportTerm = $('week-files').files.length ? $('report-term').value : term;
     paintTerms(reportTerm);
     active = Ranges.effective(registry.entries, reportTerm, Infinity);
@@ -395,7 +395,7 @@
     const files = Array.from($('week-files').files);
     clearResult();
     weekData = null;
-    // 每次选择一批学校文件都重新识别周次，教师的手动修订只作用于当前这批。
+    // Detect the week for each new batch. A teacher's manual correction applies only to that batch.
     $('week').value = '';
     paintActiveScope();
     setWarnings('week-warnings', []);
@@ -428,7 +428,7 @@
     if (!weekData || !active || importingScope) return;
     const week = normalizeWeek($('week').value);
     const detected = normalizeWeek(weekData.week);
-    // 已有周次时，prepare 把导入提示纳入可记录原因的核对清单。
+    // Once a week is set, prepare adds import warnings to the checklist where teachers can record explanations.
     const warnings = week ? [] : [...(weekData.warnings || [])];
     if (week && detected && week !== detected) warnings.push('文件识别为' + detected + '，本次将按所填写的' + week + '出表。请核对周次。');
     setWarnings('week-warnings', warnings);

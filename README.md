@@ -1,34 +1,42 @@
-# 宿舍查寝汇总
+# Dorm Inspection Reporter
 
-老师用学生住宿名单或上周的查寝成品确认自己负责的寝室。重新分配学生时，导入完整新名单并选择生效周。每周选择学校下发的完整评分文件，即可按当周范围导出一张全表。表格在本机处理，日常使用可以离线。
+Dorm Inspection Reporter helps teachers turn the school's weekly inspection scores into an Excel report for the rooms they supervise. Teachers can establish their room list from a student housing roster or a previous week's report. When students move, teachers import the complete replacement roster and choose the week it takes effect. The app processes spreadsheets on the computer and works offline for everyday use.
 
-[已发布的 Windows 安装包与便携 HTML](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases)
+[Download the Windows installer or the portable HTML edition](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases)
 
-## 老师怎么用
+## Getting started
 
-1. 在 64 位 Windows 10 或 11 上双击 MSI 安装，然后从桌面或开始菜单打开「宿舍查寝汇总」。如电脑缺少 Microsoft Edge WebView2 运行时，程序会提示打开微软下载页。
-2. 首次打开，在「建立管理范围」选择「学生住宿名单」或「上周查寝成品」，导入自己的完整范围文件。住宿名单可以每名学生一行，楼栋和寝室号可分列，也可合写为 `C16-409`。姓名、班级、床号均可选，无需分数。展开工作表可以查看原始样例，遇到特殊表头可指定列，下次遇到相同表头时会沿用设置。仅写房号的行可补全楼栋，也可逐行忽略并注明原因。
-3. 选择学期和范围开始生效的周次，核对新增及移出寝室，再点「确认并保存范围」。例如第 8 周重新分配，就在同一学期从第 8 周开始使用完整新名单。补做第 7 周仍会采用此前已保存的范围。
-4. 每周导入学校完整得分表或整周 ZIP，在「周报结果」核对报表周次、范围生效周和导出行数。展开「全表预览」可以按楼栋、房号查找记录。点「保存 Excel 全表」，桌面版会在写盘成功后显示实际保存路径，便携版可在浏览器下载列表中查看结果。
+The app interface is in Chinese. The steps below include the labels you will see on screen.
 
-换名单时可先预览草稿。取消后回到已载入的周报，确认后按报表所选学期和周次重新匹配。楼栋和房号筛选仅影响预览，保存时包含所管范围内的全部寝室。
+1. On 64-bit Windows 10 or 11, double-click the MSI installer. Open **宿舍查寝汇总** from the desktop or the Start menu. If Microsoft Edge WebView2 Runtime is missing, the app offers to open Microsoft's download page.
+2. Under **建立管理范围** (Set up your room list), choose **学生住宿名单** (Student housing roster) or **上周查寝成品** (Previous week's report). Import a file covering all the rooms you supervise. A housing roster can have one row per student. Building and room numbers can occupy separate columns or a single cell such as `C16-409`. Student names, classes and bed numbers are optional. The roster does not need scores. Expand a worksheet to see sample rows from the source. If it uses unfamiliar headers, select the columns manually. The app remembers the mapping for files with the same headers. For a row that contains only a room number, you can supply the building or skip the row and record a reason.
+3. Select the semester and the week the roster takes effect. Review the rooms added and removed, then select **确认并保存范围** (Confirm and save the room list). For a reassignment in Week 8, import the complete new roster for the same semester and set its effective week to 8. If you later prepare a report for Week 7, the app uses the roster in effect that week.
+4. Each week, import the school's complete score sheet or the ZIP for the entire week. Under **周报结果** (Weekly report results), check the report week, the roster's effective week and the number of rows to export. Expand **全表预览** (Full report preview) to find entries by building and room number. Select **保存 Excel 全表** (Save the full Excel report). The desktop edition shows the file path after saving. In the portable edition, find the file in your browser's downloads.
 
-全表按楼栋和寝室号匹配，混寝整间保留。同一间寝室一周内多次检查时逐次列出，学校未查到的寝室仍列在表中。缺分显示「未查到」，学校登记的 0 分照常保留。
+You can preview a replacement roster before saving it. Canceling returns you to the loaded weekly report. Confirming matches the report again using its selected semester and week. Building and room filters apply to the preview. The saved report includes all rooms you supervise.
 
-## 输入与使用范围
+The report matches rooms by building and room number. A room shared by students from different classes is included in full. Each inspection of the same room in a given week appears on its own row. Rooms with no recorded inspection still appear. Missing scores are displayed as **未查到** (No record found), and a zero recorded by the school appears as `0`.
 
-- 支持 `.xls`、`.xlsx` 和包含这些文件的 `.zip`。当前成品版式为每间四个床位。学校评分明细需能识别寝室号、床位 1 至 4 和寝室总分，楼栋与检查日期须能从表格或楼栋文件名确定，例如 `A1_20260907.xls`。
-- 桌面版将寝室范围、周记录和核对说明保存在当前 Windows 用户的 `%LOCALAPPDATA%\DormInspectionReporter\WebView2`。卸载后保留这些资料。从 1.1 版升级时，原来正在使用的范围在「原管理学期」下从第 1 周起可用，该学期内重新分配时请沿用这个学期名。换电脑或从便携 HTML 首次切换到桌面版时，请重新确认范围。
-- 桌面版成功写入 Excel 后更新该周历史，取消或保存失败时可直接重试。便携版通过浏览器下载。勾选「已知悉」会更新待核对数，说明保存在本机，导出的分数沿用学校原始记录。
-- 已识别的学校评分页只有表头或未查占位时，可以导出全员「未查到」。如果带有成绩的行全因缺少日期或位置信息而无法采用，程序会提示核对文件。
+## Input files and saved data
 
-## 现场演示
+- The app accepts `.xls` and `.xlsx` workbooks and `.zip` archives containing them. The report layout has four beds per room. The school's inspection sheets must identify the room number, the scores for beds 1 through 4 and the total room score. The building and inspection date must be identifiable from the workbook or its filename, for example `A1_20260907.xls`.
+- The desktop edition stores room lists, weekly records and review notes under `%LOCALAPPDATA%\DormInspectionReporter\WebView2` for the current Windows user. Uninstalling the app leaves these records on the computer. After an upgrade from version 1.1, the previously active room list is available from Week 1 under **原管理学期** (Original semester). Use that semester name when making further reassignments in the same semester. Confirm your room list again when moving to another computer or switching from portable HTML to the desktop edition for the first time.
+- The desktop edition updates the week's history after it successfully saves the Excel file. If you cancel or saving fails, you can retry immediately. The portable edition uses browser downloads. Selecting **已知悉** (Acknowledged) updates the number of items awaiting review. Notes are saved locally. The export keeps the school's original scores.
+- If a recognized inspection sheet contains only headers or placeholders for rooms that were not inspected, you can export a report showing **未查到** for every room. If every scored row lacks the date or location needed for matching, the app asks you to check the input file.
 
-运行 `node examples/make-demo.cjs` 可生成 `dist/评选演示数据.zip`。解压后按「演示步骤.txt」依次导入两份虚构住宿名单和两周学校明细。第 7 周的 3 间寝室有 4 行，第 8 周调整后仍为 3 间，其中一间 0 分、一间未查到。重新导入第 7 周可演示按历史范围补表。
+## Try the demo
 
-## 本地开发
+Download `dorm-inspection-demo.zip` from the [v1.3.0 release](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases/tag/v1.3.0), or run `node examples/make-demo.cjs` to generate `dist/评选演示数据.zip` locally. Extract the ZIP, open the app and create a separate semester for the demo. The published ZIP includes the Chinese walkthrough, `演示步骤.txt`. Locally generated archives also include `Demo instructions.txt`.
 
-在 Windows 上使用 Python 3、系统的 .NET Framework 4.8 编译器和 Node.js 20 或更高版本。桌面构建首次从 NuGet 下载锁定版本的 WebView2 SDK 和 WiX 工具，并校验 SHA-256。再次构建可以复用本机缓存。
+1. Import `期初住宿名单.xlsx` as a student housing roster. Set its effective week to 1 and confirm the three rooms.
+2. Import `学校评分明细_第7周.xlsx`. The report has four rows for three rooms. A1-101 was inspected twice, A1-102 has no inspection record, and B1-101 has its own score.
+3. Import `第8周调整后住宿名单.xlsx` for the same semester, effective Week 8. Check that the preview adds C1-201 and removes A1-102, then confirm.
+4. Import `学校评分明细_第8周.xlsx`. The report has three rows. C1-201 scored zero, B1-101 has no inspection record, and one roommate in A1-101 is listed by name with a missing score.
+5. Import the Week 7 scores again. The app uses the room list effective from Week 1, and A1-102 reappears. Save the Excel report and check the two A1-101 room totals against the source workbook: 70 on October 12 and 88.5 on October 15.
+
+## Local development
+
+On Windows, use Python 3, the system's .NET Framework 4.8 compiler and Node.js 20 or later. The first desktop build downloads pinned versions of the WebView2 SDK and WiX tools from NuGet and verifies their SHA-256 hashes. Subsequent builds can reuse the local cache.
 
 ```sh
 python desktop/build.py
@@ -36,10 +44,10 @@ node tests/verify.cjs
 powershell -File tests/desktop-save.ps1
 ```
 
-安装包和离线 HTML 均输出到 `dist`。仅构建 HTML 时可单独运行 `python build.py`。回归测试使用虚构表格，覆盖混寝、跨楼同号、缺分与零分、重复检查、合法空周、错误输入和导出回读。Windows 写盘测试另覆盖同名竞争、文件占用和失败后的原文件保留。
+The installer and offline HTML file are written to `dist`. To build only the HTML file, run `python build.py`. Regression tests use fictional spreadsheets to cover shared rooms, identical room numbers in different buildings, missing and zero scores, repeat inspections, valid weeks with no inspections and invalid input. They also reopen exports to check the contents. Windows file-saving tests cover concurrent saves to the same filename, files in use and preservation of the original file after a failed save.
 
-有 Microsoft Edge 和可供 Node 加载的 `playwright-core` 时，可运行 `node tests/edge-workflow.cjs`。测试使用隔离的浏览器会话离线操作发行页面，覆盖名单草稿、跨学期和跨周、分页筛选、核对备注和实际下载回读。
+With Microsoft Edge installed and `playwright-core` available to Node.js, run `node tests/edge-workflow.cjs`. The test opens the built HTML offline in an isolated browser session. It covers roster drafts, semester and week changes, filtering and pagination, review notes, and reopening an actual downloaded report.
 
-## 许可证
+## License
 
-项目代码使用 [MIT 许可证](LICENSE)。浏览器依赖使用各自的开源许可证，详见[第三方组件说明](THIRD_PARTY_NOTICES.md)。
+The project code is licensed under the [MIT License](LICENSE). Browser dependencies have their own open-source licenses, listed in the [third-party notices](THIRD_PARTY_NOTICES.md).

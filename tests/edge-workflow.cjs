@@ -89,7 +89,7 @@ async function run() {
 
     for (const width of [1366, 1093, 390]) {
       await page.setViewportSize({width, height: 768});
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), '页面横向溢出 ' + width);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Page overflows horizontally at viewport width ' + width);
     }
     await page.reload();
     await upload('#week-files', names.week8);
@@ -109,7 +109,7 @@ async function run() {
     await $('#scope-term').fill('另一学期');
     await $('#scope-start').fill('1');
     await $('#save-scope').click();
-    assert.equal(await $('#report-term').inputValue(), '演示学期', '建新学期范围时保留正在编制的周报');
+    assert.equal(await $('#report-term').inputValue(), '演示学期', 'Creating a room list for a new term must preserve the weekly report in progress');
     await expectText('#result-summary', '采用第8周起');
     await $('#report-term').selectOption('另一学期');
     const emptyWeek = workbook([['楼栋','寝室号','检查日期','床位1','床位2','床位3','床位4','总分']]);
@@ -123,7 +123,7 @@ async function run() {
     assert.equal(await $('#preview-rows tr').first().locator('td').first().innerText(), '51');
     await checkDownload(8, rooms.map(() => '未查到'));
     assert.deepEqual(pageErrors, []);
-    console.log('通过：Edge 离线首次建范围、复用文件、带周表取消及确认草稿、跨周回溯、预览筛选、备注持久化、键盘操作、实际下载回读及窄屏布局');
+    console.log('Passed offline setup in Edge, file reuse, draft cancellation and confirmation with an active weekly report, historical weeks, preview filters, saved notes, keyboard controls, download verification, and narrow layouts');
   } finally {
     await browser.close();
   }

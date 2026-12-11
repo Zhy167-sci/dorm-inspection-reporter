@@ -1,4 +1,4 @@
-/* 全表、班级、楼栋和低分表共用的 ExcelJS 版式，沿用正式交付工具。 */
+/* Shared ExcelJS layout for the full, class, building and low-score reports, carried over from the original reporting tool. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.WRITER = factory();
@@ -6,12 +6,12 @@
   'use strict';
 
   const C = {
-    head: 'FF1F4E79',      // 表头深蓝
-    band: 'FFF4F7FA',      // 斑马纹
-    line: 'FFBFC7D2',      // 边框
-    warn: 'FFB45309',      // 空床橙
-    bad: 'FFFCE8E8',       // 未查到浅红
-    top3: 'FFFFF3E0',      // 前三名
+    head: 'FF1F4E79',      // Dark blue header
+    band: 'FFF4F7FA',      // Alternating row shading
+    line: 'FFBFC7D2',      // Cell borders
+    warn: 'FFB45309',      // Orange for empty beds
+    bad: 'FFFCE8E8',       // Pale red for missed inspections
+    top3: 'FFFFF3E0',      // Top three ranks
   };
   const FONT = '微软雅黑';
 
@@ -24,11 +24,11 @@
   const side = { style: 'thin', color: { argb: C.line } };
   const border = () => ({ left: side, right: side, top: side, bottom: side });
 
-  /** 通用写表：标题（合并）+ 表头 + 数据 + 打印设置，不显示副标题 */
+  /** Write a merged title, headers and data, then configure printing. Omit the subtitle. */
   function writeTable(ws, { title, subtitle, headers, body, widths, landscape, badRows, bandStart }) {
     const n = headers.length;
 
-    // 标题
+    // Title
     ws.mergeCells(1, 1, 1, n);
     const t = ws.getCell(1, 1);
     t.value = title;
@@ -36,7 +36,7 @@
     t.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 30;
 
-    // 表头
+    // Column headers
     headers.forEach((h, i) => {
       const c = ws.getCell(2, i + 1);
       c.value = h;
@@ -47,7 +47,7 @@
     });
     ws.getRow(2).height = 32;
 
-    // 数据
+    // Data rows
     body.forEach((row, ri) => {
       const r = ri + 3;
       row.forEach((v, ci) => {
@@ -67,13 +67,13 @@
       ws.getRow(r).height = 23;
     });
 
-    // 列宽
+    // Column widths
     widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 
-    // 冻结表头
+    // Freeze header rows
     ws.views = [{ state: 'frozen', ySplit: 2 }];
 
-    // 打印：A4、一页宽
+    // Print on A4 paper, one page wide.
     ws.pageSetup = {
       paperSize: 9,
       orientation: landscape ? 'landscape' : 'portrait',
@@ -86,7 +86,7 @@
     return ws;
   }
 
-  /* ---------------------------------------------------------------- 单元格渲染 */
+  /* Cell rendering */
 
   const EMPTY = '空床';
 
@@ -105,9 +105,9 @@
     return Number.isInteger(n) ? String(n) : String(n);
   }
 
-  /* ---------------------------------------------------------------- 四类表 */
+  /* Report types */
 
-  /** 班级表：只列本班学生，其他床位显示 — */
+  /** Class report. List students from this class and display an em dash (—) for other beds. */
   function classSheet(wb, cls, week, rows) {
     const ws = wb.addWorksheet('汇总');
     const body = [];
@@ -133,7 +133,7 @@
     });
   }
 
-  /** 楼栋表：整间 4 个床位全部列出（含外班、含名单外） */
+  /** Building report. Include all four beds in each room, including students from other classes and students outside the roster. */
   function buildingSheet(wb, bld, week, rows) {
     const ws = wb.addWorksheet('汇总');
     const body = [];
@@ -167,7 +167,7 @@
       ...row.beds.map(bed => bedText(bed, EMPTY)), row.roomScore === null ? '未查到' : row.roomScore];
   }
 
-  /** 全表：一周一张，所有寝室按楼栋号 → 门牌号排 */
+  /** Full report. Write one sheet per week, sorting rooms by building number and then room number. */
   function fullSheet(wb, week, rows) {
     const ws = wb.addWorksheet('查寝全表');
     const bad = new Set();
@@ -187,7 +187,7 @@
     });
   }
 
-  /** 低分重点关注：只写总分，学生和寝室分别保存。 */
+  /** Low-score follow-up. Include only total scores and save separate student and room reports. */
   function lowScoreSheet(wb, type, rows, threshold = 85) {
     const student = type === 'student';
     const ws = wb.addWorksheet(student ? '学生低于85分' : '寝室低于85分');
