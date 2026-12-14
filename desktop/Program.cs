@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -50,6 +51,37 @@ internal sealed class ReportWindow : Form
     private readonly WebView2 view = new WebView2();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     private bool saving;
+
+    // These DWM attributes take COLORREF values and leave the native caption buttons intact.
+    private const int CaptionColorAttribute = 35;
+    private const int TextColorAttribute = 36;
+    private const int DefaultDwmColor = -1;
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private void ApplyCaptionColors()
+    {
+        bool highContrast = SystemInformation.HighContrast;
+        int background = highContrast ? DefaultDwmColor : ColorTranslator.ToWin32(Color.FromArgb(22, 58, 47));
+        int foreground = highContrast ? DefaultDwmColor : ColorTranslator.ToWin32(Color.FromArgb(249, 248, 237));
+        // Older Windows versions ignore unsupported attributes and keep their system caption.
+        DwmSetWindowAttribute(Handle, CaptionColorAttribute, ref background, sizeof(int));
+        DwmSetWindowAttribute(Handle, TextColorAttribute, ref foreground, sizeof(int));
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyCaptionColors();
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        const int WM_SETTINGCHANGE = 0x001A, WM_THEMECHANGED = 0x031A;
+        base.WndProc(ref message);
+        if ((message.Msg == WM_SETTINGCHANGE || message.Msg == WM_THEMECHANGED) && IsHandleCreated)
+            ApplyCaptionColors();
+    }
 
     internal ReportWindow()
     {
@@ -137,7 +169,7 @@ internal sealed class ReportWindow : Form
         try
         {
             using (var dialog = new SaveFileDialog {
-                Title = "保存本周查寝全表", Filter = "Excel 工作簿 (*.xlsx)|*.xlsx",
+                Title = name.StartsWith("查寝全表_", StringComparison.Ordinal) ? "保存本周查寝全表" : "保存筛查结果", Filter = "Excel 工作簿 (*.xlsx)|*.xlsx",
                 DefaultExt = "xlsx", FileName = name, RestoreDirectory = true, OverwritePrompt = true
             })
             {

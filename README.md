@@ -4,6 +4,14 @@ Dorm Inspection Reporter helps teachers turn the school's weekly inspection scor
 
 [Download the Windows installer or the portable HTML edition](https://github.com/Zhy167-sci/dorm-inspection-reporter/releases)
 
+## Score screening in v1.5.0
+
+Use **本周筛查** to filter by building, room and a custom cutoff. Scores equal to the cutoff pass. A recorded zero counts, and missing scores do not enter the denominator. Select a room to see its inspections and trend in **寝室档案**. **历史统计** counts individual inspections and distinct weeks below the cutoff separately. Filters never change the full weekly workbook.
+
+Choose **导入历史全表** to import one full Excel report per week for a single semester. Identical weeks are skipped and replacement requires confirmation. Legacy weekly averages count once per room per week. Statistics follow the room location even if occupants change. The Windows edition retains existing room lists and notes and brings in earlier weekly records with a confirmed save time. Keep the original spreadsheets to restore missing weeks. The portable edition archives when a download starts and stores results separately from the installed app.
+
+[使用与源码说明](使用与源码说明.md)
+
 ## Getting started
 
 The app interface is in Chinese. The steps below include the labels you will see on screen.
@@ -46,7 +54,7 @@ powershell -File tests/desktop-save.ps1
 
 The installer and offline HTML file are written to `dist`. To build only the HTML file, run `python build.py`. Regression tests use fictional spreadsheets to cover shared rooms, identical room numbers in different buildings, missing and zero scores, repeat inspections, valid weeks with no inspections and invalid input. They also reopen exports to check the contents. Windows file-saving tests cover concurrent saves to the same filename, files in use and preservation of the original file after a failed save.
 
-With Microsoft Edge installed and `playwright-core` available to Node.js, run `node tests/edge-workflow.cjs`. The test opens the built HTML offline in an isolated browser session. It covers roster drafts, semester and week changes, filtering and pagination, review notes, and reopening an actual downloaded report.
+With Microsoft Edge installed and `playwright-core` available to Node.js, run `node tests/edge-workflow.cjs` and `node tests/filter-edge.cjs`. The test opens the built HTML offline in an isolated browser session. It covers roster drafts, semester and week changes, filtering and pagination, review notes, and reopening an actual downloaded report.
 
 ## License
 

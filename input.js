@@ -408,5 +408,5 @@
     if (!sheets.length) throw new Error('名单中没有可读取的数据。');
     return sheets;
   }
-  root.DORM_INPUT = { readScope, readWeek, rosterSheets, building, newRoom, key };
+  root.DORM_INPUT = { readScope, readWeek, rosterSheets, building, newRoom, key, weeksIn, calendarDate, decimal, noValue, bed };
 })(globalThis);

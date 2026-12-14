@@ -23,8 +23,10 @@
   let result = null;
   let reviews = {};
   let downloadUrl = '';
+  let generating = false;
   let pendingSave = null;
   const desktop = window.location.origin === 'https://dorm-report.example' && window.chrome?.webview;
+  const sessionDownloads = new Map();
   let rosterSheets = [];
   let reportScope = null;
   let previewRegistry = '';
@@ -34,6 +36,7 @@
     const target = $(id);
     target.textContent = content;
     target.classList.toggle('error', error);
+    if (id === 'week-status') paintSidebar();
   }
 
   function showStorageProblem(key, problem) {
@@ -80,6 +83,7 @@
     paintTerms(active?.term);
     paintActiveScope();
     paintScopeReview();
+    paintRecentExports();
     $('scope-panel').open = !active;
   }
 
@@ -88,6 +92,7 @@
     for (const id of ['term-options','report-term']) {
       $(id).replaceChildren(...names.map(name => new Option(name,name)));
     }
+    if (!names.length) $('report-term').add(new Option('请选择学期',''));
     if (term) $('report-term').value = term;
   }
 
@@ -181,11 +186,77 @@
     $('week').disabled = !active || importingScope || !$('week-files').files.length;
     $('report-term').disabled = !active || importingScope;
     $('review').hidden = !result || importingScope;
-    $('week-hint').textContent = importingScope ? (weekData || $('week-files').files.length
-      ? '已保留当前学校周表。取消可返回原周报，确认后将按所选报表学期和周次重新匹配。'
+    $('week-hint').textContent = importingScope ? ($('week-files').files.length
+      ? '保留了当前选择的学校文件。确认或取消范围草稿后可继续。'
       : '确认或取消范围草稿后，可继续导入学校周表。')
-      : active ? '导入整周 Excel 或 ZIP，核对学期和周次后即可保存全表。'
+      : active ? '点击或拖入整周 Excel、ZIP，核对学期和周次后即可保存。'
       : '请先用住宿名单或上周查寝成品建立管理范围。';
+    paintSidebar();
+  }
+
+  function paintUploadSource() {
+    const roster = $('scope-mode').value === 'roster';
+    $('scope-upload-title').textContent = roster ? '选择你负责的学生住宿名单' : '选择你负责的上周查寝成品';
+    $('scope-upload-help').textContent = roster
+      ? '点击或拖入 Excel、ZIP。多份住宿名单须对应同一生效周。'
+      : '点击或拖入你负责的查寝全表或班级明细，可用 Excel 或 ZIP。';
+  }
+
+  function uploadSelection(kind) {
+    const names = Array.from($(kind + '-files').files, file => file.name);
+    $(kind + '-upload-selection').textContent = names.join('、');
+  }
+
+  function bindDropzone(kind) {
+    const zone = $(kind + '-dropzone'), input = $(kind + '-files');
+    let depth = 0;
+    function handleDrag(event) {
+      const transfer = event.dataTransfer;
+      if (!transfer || !Array.from(transfer.types).includes('Files')) return;
+      event.preventDefault();
+      transfer.dropEffect = input.disabled ? 'none' : 'copy';
+      if (event.type === 'dragenter') depth++;
+      if (event.type === 'dragleave') depth = Math.max(0, depth - 1);
+      if (event.type === 'drop') {
+        depth = 0;
+        if (!input.disabled && transfer.files.length) {
+          input.files = transfer.files;
+          input.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      }
+      if (!input.disabled && (depth || event.type === 'dragover')) zone.dataset.dragging = 'true';
+      else delete zone.dataset.dragging;
+    }
+    for (const type of ['dragenter','dragover','dragleave','drop']) zone.addEventListener(type, handleDrag);
+  }
+
+  function paintSidebar() {
+    const week = normalizeWeek($('week').value);
+    const term = $('report-term').value;
+    const scope = week ? Ranges.effective(registry.entries, term, Number(week.slice(1,-1))) : active;
+    $('side-scope').textContent = scope ? scope.term + ' · ' + (week ? '' : '最新范围自') + '第' + scope.start + '周起'
+      : active ? term + ' · 该周尚无生效范围' : '未建立';
+    $('side-rooms').textContent = scope ? scope.profile.rooms.length + ' 间' : '—';
+    $('side-week').textContent = week || '—';
+    $('side-rows').textContent = result ? result.rows.length + ' 行' : '—';
+    $('generate').disabled = !result || importingScope || generating || !!pendingSave;
+
+    const detected = normalizeWeek(weekData?.week);
+    const mismatch = !!(week && detected && week !== detected);
+    let hint = '';
+    if (importingScope) hint = '请先确认或取消本次范围草稿。';
+    else if (!active) hint = '建立管理范围后可导入学校周表。';
+    else if (!weekData) {
+      if ($('week-status').classList.contains('error')) hint = '学校周表读取失败，请检查并重新选择文件。';
+      else hint = $('week-files').files.length ? '正在读取学校周表…' : '请导入学校周表。';
+    } else if (!week) hint = '请填写有效的报表周次。';
+    else if (!scope) hint = '该周尚无生效范围，请核对报表学期和周次。';
+    else if (mismatch) hint = '文件识别为' + detected + '，本次按手填的' + week + '出表。';
+    else if (!result && $('week-status').classList.contains('error')) hint = '请先处理学校周表的核对问题。';
+    const box = $('save-hint');
+    box.textContent = hint;
+    box.hidden = !hint;
+    box.dataset.warning = String(!importingScope && (mismatch || (!!week && !scope && !!active) || $('week-status').classList.contains('error')));
   }
 
   function setWarnings(id, items) {
@@ -201,12 +272,13 @@
 
   function invalidateDownload() {
     exportToken++;
+    generating = false;
     $('downloads').hidden = true;
     $('full-link').removeAttribute('href');
     $('full-link').removeAttribute('download');
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = '';
-    $('generate').disabled = !result || importingScope || !!pendingSave;
+    paintSidebar();
     message('export-status');
   }
 
@@ -270,6 +342,8 @@
   }
 
   async function importScope() {
+    paintUploadSource();
+    uploadSelection('scope');
     const files = Array.from($('scope-files').files);
     if (!files.length) {
       if (importingScope) finishScopeImport();
@@ -323,7 +397,12 @@
       previewScope(profile);
       message('scope-status', (profile.sourceWeek ? '来源周次：' + profile.sourceWeek + '。' : '') + '请确认这是您负责的范围。');
     } catch (error) {
-      if (token === scopeToken) message('scope-status', '未能读取管理范围。' + errorText(error), true);
+      if (token !== scopeToken) return;
+      let hint = errorText(error);
+      if ($('scope-mode').value === 'report' && hint.includes('无法识别为上周查寝')) {
+        hint += '若选的是学生住宿名单，切换「范围来源」即可重新识别这个文件。';
+      }
+      message('scope-status', '未能读取管理范围。' + hint, true);
     }
   }
 
@@ -335,12 +414,12 @@
     candidateNotes = {};
     candidateEvidence = '';
     $('scope-files').value = '';
+    uploadSelection('scope');
     $('scope-preview').hidden = true;
     $('scope-actions').hidden = true;
     paintActiveScope();
     paintScopeReview();
     if (weekData && (rematch || !result)) refreshReview();
-    else $('generate').disabled = !result || !!pendingSave;
   }
 
   function confirmScope() {
@@ -378,6 +457,7 @@
     active = Ranges.effective(registry.entries, reportTerm, Infinity);
     const stored = rangeStored && notesStored;
     finishScopeImport(true);
+    paintRecentExports();
     message('scope-status', stored ? '已保存管理范围。' : '已确认本次使用的范围。部分数据未能写入浏览器，请查看存储提示。', !stored);
     $('scope-panel').open = !stored;
     $(result ? 'result-title' : 'week-files').focus();
@@ -391,6 +471,7 @@
   }
 
   async function importWeek() {
+    uploadSelection('week');
     const token = ++fileToken;
     const files = Array.from($('week-files').files);
     clearResult();
@@ -423,6 +504,68 @@
     return prefix + reportScope.id + '.' + kind + '.' + encodeURIComponent(week);
   }
 
+  function desktopHistory(term) {
+    const entries = new Map(registry.entries.filter(entry => entry.term === term).map(entry => [entry.id, entry]));
+    const keys = new Set(tempValues.keys());
+    let storage;
+    try {
+      storage = window.localStorage;
+      for (let i = 0; i < storage.length; i++) keys.add(storage.key(i));
+      showStorageProblem('recent-exports', '');
+    } catch (error) {
+      showStorageProblem('recent-exports', '周报历史暂时无法读取，请检查本地存储权限。');
+    }
+    const records = [];
+    for (const key of keys) {
+      if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
+      const match = /^(.+)\.history\.([^.]*)$/.exec(key.slice(prefix.length));
+      const scope = match && entries.get(match[1]);
+      if (!scope) continue;
+      try {
+        const entry = tempValues.has(key) ? tempValues.get(key) : JSON.parse(storage.getItem(key));
+        if (!entry || typeof entry.week !== 'string' || !entry.week || normalizeWeek(entry.week) !== entry.week ||
+            encodeURIComponent(entry.week) !== match[2] || !Array.isArray(entry.rows) || !entry.rows.length ||
+            !entry.rows.every(row => row && row.bld && row.room && Array.isArray(row.beds) && row.beds.length === 4)) continue;
+        // 旧版历史未保存写盘时间，有些版本在打开另存为窗口前就写了历史。
+        if (entry.savedAt !== undefined && (!Number.isSafeInteger(entry.savedAt) || entry.savedAt <= 0 || entry.savedAt > 8640000000000000)) continue;
+        const at = entry.savedAt ?? 0;
+        records.push({term, week: entry.week, start: scope.start, rows: entry.rows.length, at, report: entry,
+          status: at ? '已保存' : '旧版周报记录'});
+      } catch (error) { /* 忽略损坏的单条历史，保留其他可读记录。 */ }
+    }
+    return records;
+  }
+
+  function paintRecentExports() {
+    const term = $('report-term').value;
+    const list = $('recent-exports'), empty = $('recent-empty');
+    const records = !term ? [] : desktop ? desktopHistory(term)
+      : [...sessionDownloads.values()].filter(item => item.term === term);
+    records.sort((a,b) => b.at - a.at || Number(b.week.slice(1,-1)) - Number(a.week.slice(1,-1)) || b.start - a.start);
+    list.replaceChildren();
+    for (const item of records.slice(0,5)) {
+      const li = document.createElement('li'), title = document.createElement('strong'), detail = document.createElement('span');
+      title.textContent = item.term + ' · ' + item.week;
+      const when = item.at ? new Date(item.at).toLocaleString('zh-CN', {year:'numeric',month:'numeric',day:'numeric',
+        hour:'2-digit',minute:'2-digit',hour12:false}) : '保存时间未记录';
+      detail.textContent = item.status + ' · ' + item.rows + ' 行 · ' + when;
+      li.title = '采用第' + item.start + '周起生效的范围';
+      li.append(title, detail);
+      list.append(li);
+    }
+    list.hidden = !records.length;
+    empty.hidden = !!records.length;
+    $('recent-empty-text').textContent = !term ? '暂无生成记录' : term + (desktop ? ' · 暂无周报记录' : ' · 本次打开尚未发起下载');
+  }
+
+  function recordBrowserDownload() {
+    if (!downloadUrl || !result || !reportScope || importingScope) return;
+    sessionDownloads.set(periodKey('history', result.week), {term: reportScope.term, week: result.week, start: reportScope.start,
+      rows: result.rows.length, at: Date.now(), status: '已发起下载'});
+    paintRecentExports();
+    message('export-status', $('full-link').download + ' 已发起下载，请在浏览器下载列表中确认保存结果。');
+  }
+
   function refreshReview() {
     clearResult();
     if (!weekData || !active || importingScope) return;
@@ -446,7 +589,6 @@
       resetTablePreview();
       renderIssues();
       $('review').hidden = false;
-      $('generate').disabled = !!pendingSave;
       message('week-status', '');
     } catch (error) {
       clearResult();
@@ -562,15 +704,18 @@
     let status;
     let failed = false;
     if (reply.status === 'saved') {
-      const stored = putLocal(saving.historyKey, saving.history, '本周范围内的历史记录');
+      const stored = putLocal(saving.historyKey, {...saving.history, savedAt: Date.now()}, '本周范围内的历史记录');
+      paintRecentExports();
       status = '已保存到 ' + reply.path + (stored ? '。' : '。周报历史仅在本次打开期间可用。');
+      try { status += ' ' + window.DORM_FILTER.archive(saving.term,window.DORM_STATS.snapshot(saving.history)); }
+      catch (error) { status += ' 筛查归档失败。' + error.message; }
     } else if (reply.status === 'cancelled') {
       status = '已取消保存。需要时可再次保存 Excel 全表。';
     } else {
       status = '保存失败。' + (reply.error || '请检查目标位置，再次保存 Excel 全表。');
       failed = true;
     }
-    $('generate').disabled = !result || importingScope;
+    paintSidebar();
     if (saving.token === exportToken) message('export-status', status, failed);
   }
 
@@ -587,9 +732,11 @@
     if (!result || !active || importingScope || pendingSave || $('generate').disabled) return;
     invalidateDownload();
     const token = exportToken;
-    $('generate').disabled = true;
+    generating = true;
+    paintSidebar();
     message('export-status', '正在生成 Excel 全表…');
     const current = result;
+    const currentTerm = reportScope.term;
     const historyKey = periodKey('history', current.week);
     try {
       const files = await window.DORM_REPORT.exportFull(current);
@@ -599,7 +746,7 @@
         const base64 = await excelBase64(files.full);
         if (token !== exportToken) return;
         const id = crypto.randomUUID();
-        pendingSave = { id, token, historyKey, history: {week: current.week, rows: current.rows} };
+        pendingSave = { id, token, term: currentTerm, historyKey, history: {week: current.week, rows: current.rows} };
         message('export-status', 'Excel 全表已生成，请选择保存位置。');
         desktop.postMessage({ type: 'save-excel', id, name: files.fullName, base64 });
         return;
@@ -608,15 +755,18 @@
       $('full-link').href = downloadUrl;
       $('full-link').download = files.fullName;
       $('downloads').hidden = false;
-      message('export-status', files.fullName + ' 已生成，请在浏览器下载列表中确认保存结果。');
       $('full-link').click();
+      window.DORM_FILTER.archiveDownload(currentTerm, current);
     } catch (error) {
       if (token !== exportToken) return;
       pendingSave = null;
       invalidateDownload();
       message('export-status', '生成失败。' + errorText(error), true);
     } finally {
-      if (token === exportToken && !pendingSave) $('generate').disabled = !result || importingScope;
+      if (token === exportToken) {
+        generating = false;
+        paintSidebar();
+      }
     }
   }
 
@@ -625,7 +775,7 @@
   for (const id of ['scope-term','scope-start']) $(id).addEventListener('input', reviewDates);
   $('report-term').addEventListener('change', () => {
     active = Ranges.effective(registry.entries, $('report-term').value, Infinity);
-    paintActiveScope(); paintScopeReview(); refreshReview();
+    paintActiveScope(); paintScopeReview(); refreshReview(); paintRecentExports();
   });
   $('cancel-scope').addEventListener('click', () => {
     finishScopeImport();
@@ -647,7 +797,56 @@
   }
   $('preview-prev').addEventListener('click', () => { previewPage--; paintTablePreview(); });
   $('preview-next').addEventListener('click', () => { previewPage++; paintTablePreview(); });
-  $('generate').addEventListener('click', generate);
+  $('generate').addEventListener('click', event => { if (event.detail <= 1) generate(); });
+  $('full-link').addEventListener('click', event => {
+    if (event.detail > 1) event.preventDefault();
+    else recordBrowserDownload();
+  });
+  // 筛选工作簿复用原生保存窗口，但不更新全表历史。
+  async function saveFiltered(name, bytes) {
+    const id = crypto.randomUUID();
+    const base64 = await excelBase64(bytes);
+    return new Promise((resolve,reject) => {
+      function finish(event) {
+        const reply = event.data;
+        if (reply?.type !== 'excel-saved' || reply.id !== id) return;
+        desktop.removeEventListener('message',finish);
+        if (reply.status === 'failed') reject(new Error(reply.error || '无法写入工作簿。'));
+        else resolve(reply.status === 'saved' ? '已保存到 '+reply.path : '已取消保存。');
+      }
+      desktop.addEventListener('message',finish);
+      try { desktop.postMessage({ type:'save-excel',id,name,base64 }); }
+      catch (error) { desktop.removeEventListener('message',finish); reject(error); }
+    });
+  }
+
+  // 旧桌面版的记录以名单版本为键。同学期同周优先用最后成功写盘的那一份。
+  function importPreviousWeeks() {
+    for (const term of new Set(registry.entries.map(e=>e.term).filter(Boolean))) {
+      try {
+        const previous = window.DORM_ARCHIVE.read(term), missing = new Map();
+        const reports = desktopHistory(term).filter(r=>r.at).sort((a,b)=>b.at-a.at);
+        for (const record of reports) {
+          const week = window.DORM_STATS.weekNumber(record.week);
+          if (previous.has(week) || missing.has(week)) continue;
+          if (!record.report.rows.every(r=>r.roomScore===null || Number.isFinite(r.roomScore))) continue;
+          missing.set(week,window.DORM_STATS.snapshot(record.report));
+        }
+        if (missing.size) window.DORM_ARCHIVE.save(term,previous,[...missing.values()]);
+      } catch (error) {
+        showStorageProblem('migration','部分旧周报未能纳入筛查。请保留原文件并从「历史统计」导入。'+error.message);
+      }
+    }
+  }
   if (desktop) desktop.addEventListener('message', finishDesktopSave);
+  if (desktop) window.addEventListener('storage', event => {
+    if (event.key === null || (event.key.startsWith(prefix) && event.key.includes('.history.'))) paintRecentExports();
+  });
+  paintUploadSource();
+  for (const kind of ['scope','week']) { bindDropzone(kind); uploadSelection(kind); }
   restoreRange();
+  if (desktop) importPreviousWeeks();
+  // 只把当前可用的周报预览交给筛查模块，切换名单期间不使用上一份结果。
+  window.DORM_FILTER.start(() => result && reportScope && !importingScope
+    ? { term: reportScope.term, report: result } : null, desktop ? saveFiltered : null);
 })();

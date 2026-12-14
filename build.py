@@ -24,6 +24,14 @@ def inline_script(match):
 
 def main():
     page = SCRIPT.sub(inline_script, (ROOT / "index.html").read_text(encoding="utf-8"))
+    stylesheet = '<link rel="stylesheet" href="campus.css">'
+    artwork = 'src="assets/campus-header.webp"'
+    if page.count(stylesheet) != 1 or page.count(artwork) != 1:
+        raise ValueError("Check campus stylesheet and header artwork paths in index.html")
+    page = page.replace(stylesheet, '<style>\n' + (ROOT / "campus.css").read_text(encoding="utf-8") + '\n</style>')
+    page = page.replace('<link rel="stylesheet" href="filter.css">', '<style>\n' + (ROOT / "filter.css").read_text(encoding="utf-8") + '\n</style>')
+    image = base64.b64encode((ROOT / "assets/campus-header.webp").read_bytes()).decode("ascii")
+    page = page.replace(artwork, f'src="data:image/webp;base64,{image}"')
     if "<script src=" in page or page.count("<!-- LICENSE_NOTICES -->") != 1:
         raise ValueError("Check script paths and the license placeholder in index.html")
     sources = [ROOT / "LICENSE", ROOT / "THIRD_PARTY_NOTICES.md"]
